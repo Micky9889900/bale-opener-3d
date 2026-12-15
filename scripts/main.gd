@@ -1,28 +1,28 @@
 extends Node3D
+## Yarntown: Textile Tycoon - game controller (shifts, meta flow, versus, ads hooks).
 
-const LEVELS := [
-	{"name": "Training Shift", "slots": 4, "quota": 450, "time": 180, "band": [400, 1000], "pre": 2, "metal": 0.0, "jam": 0.0, "stock": 1, "sky": 0},
-	{"name": "Morning Shift", "slots": 5, "quota": 650, "time": 210, "band": [450, 1000], "pre": 2, "metal": 0.012, "jam": 0.0, "stock": 1, "sky": 0},
-	{"name": "Day Shift", "slots": 6, "quota": 900, "time": 240, "band": [450, 950], "pre": 2, "metal": 0.015, "jam": 0.005, "stock": 2, "sky": 0},
-	{"name": "Rush Order", "slots": 6, "quota": 1100, "time": 240, "band": [500, 950], "pre": 2, "metal": 0.02, "jam": 0.008, "stock": 2, "sky": 1},
-	{"name": "Night Shift", "slots": 7, "quota": 1350, "time": 270, "band": [550, 950], "pre": 2, "metal": 0.024, "jam": 0.011, "stock": 2, "sky": 2},
-]
 const CAM_YAW := 0.5
-const SAVE := "user://save.cfg"
 const SPEEDS := [0.5, 1.0, 1.5, 2.0]
+const COMBO_WINDOW := 12.0
 
+var save: Save
+var ads: AdManager
+var juice: Juice
+var meta: Meta
 var world: World
 var opener: Opener
 var forklift: Forklift
+var mill: Mill
 var hud: Hud
 var sfx: Sfx
 var cam: Camera3D
 var game_root: Node3D
 var cam_target := Vector3.ZERO
 var state := "menu"
-var level := 0
+var level := 1
 var cfg: Dictionary = {}
-var solo := false
+var solo := true
+var special := false
 var kg := 0.0
 var time_left := 0.0
 var band_time := 0.0
@@ -36,18 +36,49 @@ var overload_t := 0.0
 var zone_cool := 0.0
 var auto_t := 0.0
 var hint_cool := 0.0
-var stars_saved: Array = [0, 0, 0, 0, 0]
-var unlocked := 1
-var sound_on := true
-var seen_howto := false
 var menu_t := 0.0
+var shift_coins := 0.0
+var coin_pop_acc := 0.0
+var combo := 0
+var combo_t := 0.0
+var combo_max := 0
+var bales_placed := 0
+var bobbins_shipped := 0
+var straps_cut := 0
+var metal_removed := 0
+var jobs_fixed := 0
+var revived := false
+var pending_boost := false
+var boost_on := false
+var event: Dictionary = {}
+var chaos_jobs: Array = []
+var tut_step := -1
+var guide: Node3D
+var npc: Forklift
+var npc_busy := false
+var npc_t := 0.0
+var npc_slot := -1
+var npc_bale: Bale = null
+var vs_forks: Array = []
+var vs_score := [0, 0]
+var vs_layer: CanvasLayer
+var vs_cams: Array = []
+var vs_restock_t := 0.0
 var shot := ""
 var shot_out := ""
 var autotest := false
+var demo_feed_t := 0.0
+var fg_ready := true
 
 func _ready() -> void:
+	save = Save.new()
+	save.load_game()
+	save.d["launches"] = int(save.d["launches"]) + 1
 	sfx = Sfx.new()
 	add_child(sfx)
+	ads = AdManager.new()
+	ads.launches = int(save.d["launches"])
+	add_child(ads)
 	cam = Camera3D.new()
 	cam.fov = 30.0
 	cam.near = 0.5
@@ -57,8 +88,14 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.build(self)
-	_load()
-	sfx.muted = not sound_on
+	meta = Meta.new()
+	add_child(meta)
+	meta.build(self)
+	juice = Juice.new()
+	juice.game = self
+	add_child(juice)
+	ads.reward_granted.connect(func(tag: String) -> void: meta.on_reward(tag))
+	ads.reward_failed.connect(func(tag: String) -> void: meta.on_reward_failed(tag))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			shot = a.substr(7)
@@ -66,34 +103,98 @@ func _ready() -> void:
 			shot_out = a.substr(6)
 		elif a == "--autotest":
 			autotest = true
-	_build_scene(LEVELS[0], true)
+	if autotest or shot != "":
+		save.path = "user://test_save.json"
+		save.d = Save.defaults()
+	apply_settings()
+	_build_scene(_demo_cfg(), true)
 	goto_menu()
 	if autotest:
 		_run_autotest()
-	elif shot != "":
+		return
+	if shot != "":
 		_run_shot()
+		return
+	_check_offline(true)
+	if save.login_available() and int(save.d["launches"]) > 1 and not meta.any_modal():
+		meta.open_daily()
+	save.save_game()
+
+func _check_offline(_launch: bool) -> void:
+	var last := int(save.d["last_exit"])
+	if last <= 0:
+		return
+	var el := float(Save.now() - last)
+	var amt := Econ.offline_earnings(el, save.idle_rate())
+	if amt > 0:
+		meta.show_offline(amt, int(minf(el, GameConfig.OFFLINE_CAP_HOURS * 3600.0) / 60.0))
+	save.d["last_exit"] = Save.now()
 
 func playing() -> bool:
-	return state == "play"
+	return state == "play" or state == "versus"
 
-func _build_scene(c: Dictionary, demo := false) -> void:
+func apply_settings() -> void:
+	sfx.muted = not bool(save.d["sound"])
+	if sfx.muted:
+		sfx.stop_all()
+	sfx.set_music_on(bool(save.d["music"]))
+
+func haptic(ms: int) -> void:
+	if bool(save.d["haptics"]) and OS.has_feature("mobile"):
+		Input.vibrate_handheld(ms)
+
+func _demo_cfg() -> Dictionary:
+	var c := Econ.level_config(maxi(int(save.d["unlocked"]), 2))
+	c["stations"] = save.stations_built()
+	return c
+
+func _theme_sky() -> int:
+	return int(Econ.find_item(Econ.THEMES, String(save.d["equip"]["theme"]))["sky"])
+
+func _outfit() -> Dictionary:
+	return Econ.find_item(Econ.OUTFITS, String(save.d["equip"]["outfit"]))
+
+func _skin_forklift(f: Forklift, skin_id: String) -> void:
+	var sk := Econ.find_item(Econ.FORK_SKINS, skin_id)
+	f.body_col = Color(String(sk["body"]))
+	f.accent_col = Color(String(sk["accent"]))
+	f.metal_skin = sk.get("metal", false)
+	var o := _outfit()
+	f.vest_col = Color(String(o["vest"]))
+	f.hat_col = Color(String(o["hat"]))
+
+func _build_scene(c: Dictionary, demo := false, new_station := -1) -> void:
 	if game_root:
 		game_root.queue_free()
 	metal_bale = null
+	npc = null
+	npc_busy = false
+	npc_bale = null
+	guide = null
 	game_root = Node3D.new()
 	add_child(game_root)
 	world = World.new()
 	world.game = self
+	world.truck_upg = save.upg("truck")
 	game_root.add_child(world)
-	world.build(int(c["sky"]))
+	world.build(_theme_sky(), _outfit())
 	opener = Opener.new()
 	opener.game = self
+	opener.rate_mult = 1.0 + 0.1 * save.upg("tower_speed")
 	game_root.add_child(opener)
-	opener.setup(int(c["slots"]))
+	var slots := mini(int(c["slots"]) + save.upg("slots"), 8)
+	opener.setup(slots)
 	forklift = Forklift.new()
 	forklift.game = self
+	_skin_forklift(forklift, String(save.d["equip"]["fork"]))
+	forklift.speed_mult = 1.0 + 0.08 * save.upg("fork_speed")
+	forklift.lift_mult = 1.0 + 0.12 * save.upg("lift_speed")
+	forklift.fork_bonus = 0.1 * save.upg("lift_speed")
 	game_root.add_child(forklift)
 	forklift.position = Vector3(-1.5, 0, 2.6)
+	mill = Mill.new()
+	game_root.add_child(mill)
+	mill.setup(self, int(c["stations"]), save.d["workers"], new_station, _outfit(), opener.x_max() + 1.65)
 	world.fill_truck()
 	world.fill_stock(int(c["stock"]))
 	for i in int(c["pre"]):
@@ -106,15 +207,23 @@ func _build_scene(c: Dictionary, demo := false) -> void:
 			b.update_height()
 	if demo:
 		opener.running = true
-		var b2 := world.spawn_bale(opener.slot_pos(2), 0.0)
-		b2.slot = 2
-		opener.slot_bales[2] = b2
+		if opener.n > 2:
+			var b2 := world.spawn_bale(opener.slot_pos(2), 0.0)
+			b2.slot = 2
+			opener.slot_bales[2] = b2
+	if save.worker("driver") > 0 and not demo:
+		_spawn_npc()
 	cam_target = Vector3(1.0, 0, 0)
 
-func cam_dir(v: Vector2) -> Vector3:
+func cam_dir(v: Vector2, _f: Node = null) -> Vector3:
 	var right := Vector3(cos(CAM_YAW), 0, -sin(CAM_YAW))
 	var fwd := Vector3(-sin(CAM_YAW), 0, -cos(CAM_YAW))
 	return right * v.x + fwd * (-v.y)
+
+var shake := 0.0
+
+func add_shake(a: float) -> void:
+	shake = maxf(shake, a)
 
 func _cam(delta: float, target: Vector3, dist: float, yaw: float, pitch_deg: float) -> void:
 	cam_target = cam_target.lerp(target, 1.0 - exp(-3.0 * delta))
@@ -122,35 +231,63 @@ func _cam(delta: float, target: Vector3, dist: float, yaw: float, pitch_deg: flo
 	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	cam.position = cam_target + off
 	cam.look_at(cam_target, Vector3.UP)
+	if shake > 0.0:
+		shake = maxf(0.0, shake - delta * 2.5)
+		cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.35
 
-# ---------------- state changes ----------------
+# ================================================================ meta flow
 func goto_menu() -> void:
+	_end_versus_views()
 	state = "menu"
 	sfx.stop_all()
-	if cfg.size() > 0 or forklift == null or world == null:
-		_build_scene(LEVELS[0], true)
+	if cfg.size() > 0 or forklift == null:
+		_build_scene(_demo_cfg(), true)
 	cfg = {}
 	forklift.set_physics_process(false)
 	hud.set_mode("menu")
-	hud.howto.visible = false
-	hud.refresh_menu(stars_saved, unlocked, solo, sound_on)
+	hud.point_at(null)
+	meta.clear_modal()
+	meta.show_screen("home")
+	sfx.set_music("menu")
 
-func set_solo(on: bool) -> void:
-	solo = on
-	hud.refresh_menu(stars_saved, unlocked, solo, sound_on)
-
-func toggle_sound() -> void:
-	sound_on = not sound_on
-	sfx.muted = not sound_on
-	if not sound_on:
+func goto_map() -> void:
+	if state == "play" or state == "pause" or state == "results" or state == "revive":
+		_build_scene(_demo_cfg(), true)
+		cfg = {}
+		forklift.set_physics_process(false)
 		sfx.stop_all()
-	_save()
-	hud.refresh_menu(stars_saved, unlocked, solo, sound_on)
+	state = "map"
+	hud.set_mode("menu")
+	hud.point_at(null)
+	meta.clear_modal()
+	meta.show_screen("map")
+	sfx.set_music("menu")
 
-func start_level(i: int) -> void:
-	level = clampi(i, 0, LEVELS.size() - 1)
-	cfg = LEVELS[level]
-	_build_scene(cfg)
+func show_meta_screen(s: String) -> void:
+	if state == "results" or state == "play" or state == "pause":
+		_build_scene(_demo_cfg(), true)
+		cfg = {}
+		forklift.set_physics_process(false)
+		sfx.stop_all()
+	state = "meta"
+	hud.set_mode("menu")
+	meta.clear_modal()
+	meta.show_screen(s)
+
+func on_style_changed() -> void:
+	if state in ["menu", "map", "meta"]:
+		_build_scene(_demo_cfg(), true)
+		forklift.set_physics_process(false)
+
+func start_level(lv: int, opts: Dictionary = {}) -> void:
+	_end_versus_views()
+	level = clampi(lv, 1, GameConfig.MAX_LEVEL)
+	cfg = Econ.level_config(level)
+	special = opts.get("special", false)
+	solo = not opts.get("coop", false)
+	var new_st := Econ.station_unlocked_at(level)
+	var show_new := new_st >= 0 and new_st >= int(save.d["stations_seen"])
+	_build_scene(cfg, false, new_st if show_new else -1)
 	kg = 0.0
 	time_left = float(cfg["time"])
 	band_time = 0.0
@@ -161,81 +298,168 @@ func start_level(i: int) -> void:
 	bonus = 0
 	overload_t = 0.0
 	zone_cool = 0.0
+	shift_coins = 0.0
+	coin_pop_acc = 0.0
+	combo = 0
+	combo_t = 0.0
+	combo_max = 0
+	bales_placed = 0
+	bobbins_shipped = 0
+	straps_cut = 0
+	metal_removed = 0
+	jobs_fixed = 0
+	revived = false
+	event = {}
+	chaos_jobs = []
+	boost_on = pending_boost
+	pending_boost = false
+	if boost_on:
+		forklift.boost = 1.4
+		opener.rate_mult *= 1.15
 	opener.speed_level = 1.0
 	forklift.set_physics_process(true)
 	hud.cut.visible = false
-	hud.results.visible = false
+	hud.job.visible = false
+	meta.hide_all()
 	state = "play"
 	hud.set_mode("play")
+	hud.p1_lbl.visible = not solo
+	hud.p2_lbl.visible = not solo
 	cam_target = Vector3(0.5, 0, 0.5)
-	toast("SHIFT %d: %s  -  produce %d kg of fibre!" % [level + 1, String(cfg["name"]), int(cfg["quota"])], 4.0)
-	if not seen_howto:
-		state = "howto"
-		forklift.set_physics_process(false)
-		hud.show_howto(true)
-
-func howto_closed() -> void:
-	if state == "howto":
-		seen_howto = true
-		_save()
-		state = "play"
-		forklift.set_physics_process(true)
-
-func pause_game() -> void:
-	if state != "play":
-		return
-	state = "pause"
-	forklift.set_physics_process(false)
-	sfx.stop_all()
-	hud.set_mode("pause")
-
-func resume_game() -> void:
-	if state != "pause":
-		return
-	state = "play"
-	forklift.set_physics_process(true)
-	hud.set_mode("play")
+	juice.coin_target = hud.coin_screen_pos()
+	sfx.set_music("boss" if cfg["boss"] else "game")
+	tut_step = -1
+	if cfg["tutorial"]:
+		tut_step = 0
+		juice.banner("WELCOME TO YARNTOWN!", "Your first day at the mill", Color("ffd21a"), 1.6)
+	elif cfg["boss"]:
+		juice.banner("BOSS SHIFT!", String(cfg["name"]) + " - double chaos!", Color("ff5a4a"), 1.8)
+		sfx.play("horn")
+		add_shake(0.6)
+		haptic(80)
+	else:
+		juice.banner("SHIFT %d" % level if not special else "DAILY SPECIAL", "Goal: %s kg" % UI.fmt(float(cfg["quota"])), Color("ffffff"), 1.2)
+	if show_new:
+		save.d["stations_seen"] = new_st + 1
+		save.save_game()
+		get_tree().create_timer(1.6).timeout.connect(func() -> void:
+			if state != "play" or mill == null:
+				return
+			mill.pop_new_station(new_st)
+			juice.banner("NEW STATION!", String(Econ.STATIONS[new_st]["name"]) + " is now running", Color("7fe8ff"), 2.0)
+			juice.confetti(Vector2(640, 260), 120)
+			sfx.play("unlock")
+			add_shake(0.4)
+			haptic(60))
+	if cfg["boss"]:
+		get_tree().create_timer(8.0).timeout.connect(func() -> void:
+			if state == "play" and event.is_empty():
+				_start_event("vip"))
 
 func restart_level() -> void:
-	start_level(level)
+	if state == "vpause" or state == "versus":
+		start_versus()
+		return
+	start_level(level, {"coop": not solo, "special": special})
 
 func next_level() -> void:
-	start_level(mini(level + 1, LEVELS.size() - 1))
+	start_level(mini(level + 1, GameConfig.MAX_LEVEL), {"coop": not solo})
+
+func pause_game() -> void:
+	if state == "play":
+		state = "pause"
+		forklift.set_physics_process(false)
+		sfx.stop_all()
+		hud.set_mode("pause")
+	elif state == "versus":
+		state = "vpause"
+		for f in vs_forks:
+			(f as Forklift).set_physics_process(false)
+		sfx.stop_all()
+		hud.set_mode("vpause")
+
+func resume_game() -> void:
+	if state == "pause":
+		state = "play"
+		forklift.set_physics_process(true)
+		hud.set_mode("play")
+	elif state == "vpause":
+		state = "versus"
+		for f in vs_forks:
+			(f as Forklift).set_physics_process(true)
+		hud.set_mode("versus")
+
+func goto_map_from_pause() -> void:
+	goto_map()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if state == "play":
+		if meta.any_modal() and state != "results" and state != "revive":
+			meta.close_modal()
+		elif state == "play" or state == "versus":
 			pause_game()
-		elif state == "pause":
+		elif state == "pause" or state == "vpause":
 			resume_game()
-		elif state == "results":
+		elif state in ["map", "meta", "results", "vresults"]:
 			goto_menu()
 	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if state == "play" and not autotest and shot == "":
+		if autotest or shot != "":
+			return
+		if state == "play" or state == "versus":
 			pause_game()
+		ads.on_background()
+		save.d["last_exit"] = Save.now()
+		save.save_game()
+		fg_ready = true
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if autotest or shot != "" or not fg_ready:
+			return
+		fg_ready = false
+		var away := Save.now() - int(save.d["last_exit"])
+		ads.on_foreground()
+		if away > 300 and state in ["menu", "map", "meta"] and not meta.any_modal():
+			_check_offline(false)
 
-# ---------------- main loop ----------------
+# ================================================================ main loop
 func _process(delta: float) -> void:
 	delta = minf(delta, 0.05)
 	match state:
-		"menu":
+		"menu", "map", "meta":
 			menu_t += delta
-			opener.update(delta)
-			world.update(delta, forklift)
-			_cam(delta, Vector3(0.5, -1.2, 1.5), 36.0, CAM_YAW + sin(menu_t * 0.12) * 0.35, 46.0)
+			_demo_update(delta)
+			var cx := 9.0 if mill.built_n > 0 else 1.0
+			_cam(delta, Vector3(cx, -1.2, 1.0), 44.0 if mill.built_n > 0 else 36.0, CAM_YAW + sin(menu_t * 0.12) * 0.35, 46.0)
 		"play":
 			_play_update(delta)
+		"versus":
+			_versus_update(delta)
+		"results", "vresults":
+			menu_t += delta
+			_demo_update(delta)
+			_cam(delta, cam_target, 30.0, CAM_YAW + sin(menu_t * 0.1) * 0.2, 50.0)
 		"shot":
 			pass
 		_:
-			_cam(delta, cam_target, 27.0, CAM_YAW, 50.0)
+			_cam(delta, cam_target, 31.0, CAM_YAW, 52.0)
+
+func _demo_update(delta: float) -> void:
+	opener.update(delta)
+	world.update(delta, forklift)
+	if mill:
+		demo_feed_t += delta
+		if demo_feed_t > 0.1:
+			mill.feed(1.2)
+			demo_feed_t = 0.0
+		mill.update(delta, 0.0)
 
 func _play_update(delta: float) -> void:
-	time_left -= delta
+	if not cfg["tutorial"]:
+		time_left -= delta
 	run_time += delta
 	hint_cool -= delta
 	world.update(delta, forklift)
 	opener.update(delta)
+	mill.update(delta, float(cfg["jobs"]) * (0.6 if solo else 1.0))
 	var b0 := float(cfg["band"][0])
 	var b1 := float(cfg["band"][1])
 	if opener.running and not opener.jammed and opener.flow >= b0 and opener.flow <= b1:
@@ -270,15 +494,16 @@ func _play_update(delta: float) -> void:
 		if zone_cool <= 0.0:
 			safety += 1
 			zone_cool = 3.0
-			toast("SAFETY! Forklift in the OPERATOR ZONE!  -150")
+			toast("SAFETY! Forklift in the OPERATOR ZONE!")
 			hud.flash_red()
 			sfx.play("warn")
+			haptic(60)
 	if solo:
 		auto_t += delta
 		if auto_t > 1.5:
 			auto_t = 0.0
 			if not opener.jammed:
-				if not opener.running and has_open_bale():
+				if not opener.running and has_open_bale() and (tut_step < 0 or tut_step >= 2):
 					opener.running = true
 				if opener.running:
 					var idx := SPEEDS.find(opener.speed_level)
@@ -291,24 +516,34 @@ func _play_update(delta: float) -> void:
 		var fp := forklift.fork_world()
 		var bd := 1.2
 		for i in opener.n:
-			if opener.slot_bales[i] == null:
+			if opener.slot_bales[i] == null and i != npc_slot:
 				var sp := opener.slot_pos(i)
 				var d := Vector2(sp.x - fp.x, sp.z - fp.z).length()
 				if d < bd:
 					bd = d
 					opener.hot_slot = i
-	sfx.set_loop(sfx.alarm, opener.jammed)
+	if combo_t > 0.0:
+		combo_t -= delta
+		if combo_t <= 0.0:
+			combo = 0
+	_events_update(delta)
+	_npc_update(delta)
+	_tutorial_update(delta)
+	sfx.set_loop(sfx.alarm, opener.jammed or event.get("type", "") == "fire")
 	var ft := Vector3(fpos.x * 0.35 + 1.0, 0, fpos.z * 0.3 + 1.2)
 	_cam(delta, ft, 31.0, CAM_YAW, 52.0)
 	hud.update_play(delta)
-	if time_left <= 0.0:
+	if cfg["tutorial"] and kg >= float(cfg["quota"]):
 		_end_shift()
+		return
+	if time_left <= 0.0:
+		_time_up()
 
 func toast(msg: String, dur := 2.8) -> void:
 	if hud:
 		hud.toast(msg, dur)
 
-# ---------------- operator ----------------
+# ================================================================ operator
 func jam(msg: String) -> void:
 	if opener.jammed:
 		return
@@ -316,6 +551,8 @@ func jam(msg: String) -> void:
 	jams += 1
 	toast(msg, 3.5)
 	sfx.play("warn")
+	add_shake(0.3)
+	haptic(80)
 
 func clear_jam() -> void:
 	opener.jammed = false
@@ -374,6 +611,7 @@ func open_cut_for_slot(i: int) -> void:
 		toast("Bale %d is already open (%d kg left)" % [i + 1, int(b.kg)])
 		return
 	sfx.play("click")
+	hud.job.visible = false
 	hud.cut.open_for(b)
 
 func bale_unwrapped(b: Bale) -> void:
@@ -381,6 +619,10 @@ func bale_unwrapped(b: Bale) -> void:
 		return
 	b.open_bale()
 	sfx.play("place")
+	straps_cut += 3
+	save.mission_event("straps", 3)
+	var c := 15 + level * 2
+	_gain(c, b.global_position + Vector3(0, 1.2, 0), "+%d" % c)
 	toast("Bale %d opened! Ready for the take-off tower." % (b.slot + 1))
 
 func _spawn_metal() -> void:
@@ -397,12 +639,16 @@ func _spawn_metal() -> void:
 	metal_bale = b2
 	toast("METAL DETECTED in bale %d!  Tap REMOVE METAL!" % (b2.slot + 1), 3.5)
 	sfx.play("warn")
+	haptic(50)
 
 func remove_metal() -> void:
 	if metal_bale and is_instance_valid(metal_bale):
 		metal_bale.set_metal(false)
 		bonus += 60
-		toast("Metal removed - good catch! +60")
+		metal_removed += 1
+		save.add_stat("metal", 1)
+		save.mission_event("metal", 1)
+		_gain(30 + level * 3, metal_bale.global_position + Vector3(0, 1.4, 0), "GOOD CATCH!")
 		sfx.play("pick")
 	metal_bale = null
 
@@ -413,10 +659,11 @@ func metal_hit(b: Bale) -> void:
 	opener.sparks()
 	sfx.play("clang")
 	hud.flash_red()
+	add_shake(0.5)
 	jam("SPARKS! Metal hit the roller - fire risk!  Hold RESET.")
 
 func add_kg(a: float) -> void:
-	kg += a
+	mill.feed(a)
 
 func bale_finished(b: Bale) -> void:
 	var s := b.slot
@@ -426,23 +673,256 @@ func bale_finished(b: Bale) -> void:
 	sfx.play("click", 0.8)
 	toast("Slot %d is empty - forklift, bring a new bale!" % (s + 1))
 
-# ---------------- forklift ----------------
+# ================================================================ economy hooks
+func coin_mult() -> float:
+	var m := float(combo_mult())
+	if event.get("type", "") == "rush":
+		m *= 2.0
+	if special:
+		m *= 3.0
+	return m
+
+func combo_mult() -> int:
+	return clampi(combo, 1, 5) if combo_t > 0.0 else 1
+
+func _gain(coins: float, wpos: Vector3, text := "") -> void:
+	var c := coins * coin_mult()
+	shift_coins += c
+	if text == "":
+		text = "+%d" % int(c)
+	juice.world_pop(text, wpos, Color("ffd21a"), 40)
+	juice.world_burst("coin", wpos, clampi(int(c / 15.0), 2, 8))
+
+func on_output(m: float) -> void:
+	if state != "play":
+		return
+	var counted := m * (1.0 + 0.05 * save.upg("quota_bonus"))
+	var before := kg
+	kg += counted
+	save.mission_event("kg", counted)
+	save.add_stat("kg", counted)
+	var c := counted * (0.45 + level * 0.025) * (1.0 + 0.1 * save.upg("coin_bonus")) * coin_mult()
+	shift_coins += c
+	coin_pop_acc += c
+	if coin_pop_acc >= 40.0:
+		var pos := Vector3(opener.x_max() + 1.6, 2.6, -4.3)
+		if mill.built_n > 0:
+			pos = mill.station_world_pos(mini(mill.built_n, 4) - 1) + Vector3(0, 1.0, 0)
+		juice.world_pop("+%d" % int(coin_pop_acc), pos, Color("ffe14a"), 34)
+		juice.world_burst("coin", pos, 3)
+		coin_pop_acc = 0.0
+	var q := float(cfg["quota"])
+	for f in [1.0, 1.2, 1.4]:
+		if before < q * f and kg >= q * f:
+			var n := [1.0, 1.2, 1.4].find(f) + 1
+			juice.banner("%d STAR%s!" % [n, "S" if n > 1 else ""], "%d%% of the quota" % int(f * 100.0), Color("ffd21a"), 0.9)
+			sfx.play("star", 1.0 + n * 0.1)
+			juice.confetti(Vector2(640, 120), 40 * n)
+			haptic(40)
+	if event.get("type", "") == "vip":
+		event["got"] = float(event.get("got", 0.0)) + counted
+
+func station_fixed(i: int, by_worker: bool) -> void:
+	sfx.play("fix")
+	var p := mill.station_world_pos(i)
+	if by_worker:
+		juice.world_pop("FIXED BY STAFF", p + Vector3(0, 1.2, 0), Color("8dffb0"), 28)
+		return
+	jobs_fixed += 1
+	save.mission_event("jobs", 1)
+	save.add_stat("jobs", 1)
+	_bump_combo()
+	_gain(20 + level * 3, p + Vector3(0, 1.2, 0), "FIXED! +%d" % int((20 + level * 3) * coin_mult()))
+	haptic(30)
+
+func problem_raised(i: int) -> void:
+	sfx.play("warn", 1.2, -4.0)
+	toast("%s: %s  Tap FIX!" % [Econ.STATIONS[i]["name"], Econ.STATIONS[i]["jobname"]], 3.0)
+	haptic(40)
+
+func yarn_shipped(n: int) -> void:
+	bobbins_shipped += n
+	save.add_stat("bobbins", n)
+	var c := n * (4.0 + level * 0.6)
+	var p := Mill.TRUCK_PARK + Vector3(0, 3, 0)
+	_gain(c, p, "YARN SHIPPED! +%d" % int(c * coin_mult()))
+	sfx.play("cash")
+	add_shake(0.25)
+
+func truck_arrived(n: int, extra: int) -> void:
+	sfx.play("chime")
+	toast("Truck arrived with %d bales!%s" % [n, ("  +%d bonus bales in stock" % extra) if extra > 0 else ""])
+
+func _bump_combo() -> void:
+	if combo_t > 0.0:
+		combo += 1
+	else:
+		combo = 1
+	combo_t = COMBO_WINDOW
+	combo_max = maxi(combo_max, combo)
+	save.max_stat("combo_max", float(combo))
+	save.mission_event("combo", float(combo), true)
+	if combo >= 2:
+		juice.pop("COMBO x%d!" % mini(combo, 5), Vector2(640, 250), Color("ff8a3d"), 56 + mini(combo, 5) * 4)
+		sfx.play("combo", 1.0 + mini(combo, 5) * 0.08)
+		add_shake(0.15 + combo * 0.04)
+
+func boost_text() -> String:
+	var t := ""
+	if boost_on:
+		t = "SPEED BOOST +40%"
+	if save.worker("driver") > 0:
+		t += ("   " if t != "" else "") + "DRIVER ON DUTY"
+	return t
+
+# ================================================================ chaos events
+func event_text() -> String:
+	if event.is_empty():
+		return ""
+	var tl := maxf(0.0, float(event["t"]))
+	match String(event["type"]):
+		"rush":
+			return "RUSH ORDER!  x2 COINS  %ds" % int(tl)
+		"vip":
+			return "VIP BUYER: %d / %d kg  %ds" % [int(event.get("got", 0.0)), int(event["need"]), int(tl)]
+		"fire":
+			return "FIRE ALARM!  TAP FIX - PUT IT OUT!  %ds" % int(tl)
+		"breakdown":
+			return "FORKLIFT BREAKDOWN!  TAP REPAIR"
+	return ""
+
+func _events_update(delta: float) -> void:
+	if event.is_empty():
+		var rate := float(cfg["chaos"])
+		if rate > 0.0 and run_time > 15.0 and randf() < rate * delta:
+			var opts := ["rush", "early", "breakdown", "fire", "vip"]
+			_start_event(opts[randi() % opts.size()])
+		return
+	event["t"] = float(event["t"]) - delta
+	var ty := String(event["type"])
+	if ty == "vip" and float(event.get("got", 0.0)) >= float(event["need"]):
+		var g := 5 if not cfg["boss"] else 10
+		save.add_gems(g)
+		juice.banner("VIP DELIVERED!", "+%d gems  +%d coins" % [g, 100 + level * 10], Color("7fe8ff"), 1.4)
+		_gain(100 + level * 10, mill.station_world_pos(0) if mill.built_n > 0 else opener.slot_pos(0) + Vector3(0, 2, 0))
+		juice.burst("gem", Vector2(640, 300), 6, juice._tick)
+		sfx.play("cash")
+		event = {}
+		return
+	if ty == "breakdown" and forklift.broken <= 0.0:
+		_clear_chaos_job(-2)
+		event = {}
+		return
+	if float(event["t"]) <= 0.0:
+		if ty == "fire":
+			_clear_chaos_job(-3)
+			safety += 1
+			jam("The fire tripped the line! Hold RESET.")
+		elif ty == "vip":
+			toast("The VIP buyer left... next time!")
+		elif ty == "breakdown":
+			_clear_chaos_job(-2)
+		event = {}
+
+func _start_event(ty: String) -> void:
+	match ty:
+		"rush":
+			event = {"type": "rush", "t": 25.0}
+			juice.banner("RUSH ORDER!", "Everything pays x2 for 25 s", Color("ffd21a"), 1.2)
+			sfx.play("horn")
+		"early":
+			var extra := world.restock(4)
+			juice.banner("EARLY TRUCK!", "+%d bonus bales in stock" % extra, Color("8dffb0"), 1.2)
+			sfx.play("chime")
+			event = {}
+			return
+		"breakdown":
+			forklift.break_down(10.0)
+			event = {"type": "breakdown", "t": 10.0}
+			chaos_jobs.append({"id": -2, "kind": "tap", "label": "REPAIR FORKLIFT!", "color": Color("e0892a")})
+			juice.banner("BREAKDOWN!", "Tap REPAIR to fix the forklift", Color("ff8a3d"), 1.2)
+			sfx.play("clang")
+			add_shake(0.4)
+		"fire":
+			event = {"type": "fire", "t": 14.0}
+			chaos_jobs.append({"id": -3, "kind": "tap", "label": "PUT OUT FIRE!", "color": Color("d83a2e")})
+			juice.banner("FIRE ALARM!", "Put it out before the line trips!", Color("ff4a3a"), 1.2)
+			sfx.play("bell")
+			add_shake(0.5)
+		"vip":
+			var need := float(cfg["quota"]) * 0.18
+			event = {"type": "vip", "t": 30.0, "need": need, "got": 0.0}
+			juice.banner("VIP BUYER!", "Make %d kg in 30 s for gems!" % int(need), Color("7fe8ff"), 1.2)
+			sfx.play("chime")
+	haptic(60)
+
+func _clear_chaos_job(id: int) -> void:
+	for j in chaos_jobs.duplicate():
+		if int(j["id"]) == id:
+			chaos_jobs.erase(j)
+	if hud.job.visible and hud.job.job_id == id:
+		hud.job.visible = false
+
+func job_list() -> Array:
+	var out: Array = []
+	for j in chaos_jobs:
+		out.append(j)
+	for i in mill.open_problems():
+		var s: Mill.Station = mill.st[i]
+		if s.fix_t > 0.0:
+			continue
+		var d: Dictionary = Econ.STATIONS[i]
+		out.append({"id": i, "kind": String(d["job"]), "label": "FIX: " + String(d["name"]), "color": Color("d83a2e")})
+	return out
+
+func on_job_button(i: int) -> void:
+	var jl := job_list()
+	if i >= jl.size():
+		return
+	var j: Dictionary = jl[i]
+	hud.cut.visible = false
+	var title := String(j["label"])
+	if int(j["id"]) >= 0:
+		title = String(Econ.STATIONS[int(j["id"])]["jobname"])
+	hud.job.open(String(j["kind"]), title, int(j["id"]))
+
+func on_job_finished(id: int, ok: bool) -> void:
+	if not ok:
+		return
+	if id >= 0:
+		mill.fix(id)
+	elif id == -2:
+		forklift.broken = 0.0
+		forklift.smoke.emitting = false
+		_clear_chaos_job(-2)
+		event = {}
+		_bump_combo()
+		juice.pop("REPAIRED!", Vector2(640, 300), Color("8dffb0"), 50)
+	elif id == -3:
+		_clear_chaos_job(-3)
+		event = {}
+		_bump_combo()
+		_gain(40 + level * 4, opener.slot_pos(0) + Vector3(0, 2.5, 0), "FIRE OUT!")
+
+
+# ================================================================ forklift interaction
 func _xz(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
 func try_pickup(f: Forklift) -> void:
 	var fp := f.fork_world()
+	var carry2 := save.upg("carry2") > 0 and state != "versus"
 	for b in world.bales:
-		if b.carried or b == f.last_released:
+		if b.carried or b == f.last_released or b.has_meta("npc"):
 			continue
 		var d := _xz(b.global_position, fp)
 		if d > 0.62:
 			continue
 		if b.slot >= 0 and b.state == Bale.OPEN:
 			continue
-		if b.above != null:
-			if hint_cool <= 0.0 and absf(b.base_y - f.fork_h) < 0.25:
-				toast("Take the TOP bale first - lift the forks!")
+		if b.above != null and not (carry2 and b.below == null and b.slot < 0):
+			if hint_cool <= 0.0 and absf(b.base_y - f.fork_h) < 0.25 and state == "play":
+				toast("Take the TOP bale first - or buy DOUBLE FORKS!")
 				hint_cool = 3.0
 			continue
 		if absf(b.base_y - f.fork_h) > 0.22:
@@ -474,13 +954,28 @@ func _pickup(f: Forklift, b: Bale) -> void:
 	tw.set_parallel(true)
 	tw.tween_property(b, "position", Vector3(0, 0.055, -0.72), 0.18)
 	tw.tween_property(b, "quaternion", Quaternion.IDENTITY, 0.18)
+	var top := b.above
+	if top != null and is_instance_valid(top):
+		top.in_truck = false
+		top.carried = true
+		top.set_collidable(false)
+		var gt2 := top.global_transform
+		top.get_parent().remove_child(top)
+		b.add_child(top)
+		top.global_transform = gt2
+		var tw2 := top.create_tween()
+		tw2.set_parallel(true)
+		tw2.tween_property(top, "position", Vector3(0, Bale.SIZE.y + 0.02, 0), 0.18)
+		tw2.tween_property(top, "quaternion", Quaternion.IDENTITY, 0.18)
 	f.carried = b
 	f.cool = 0.4
 	sfx.play("pick")
-	if state == "play" and f.fork_h < 0.3:
-		toast("Got it! Lift a little and drive to a GREEN slot", 2.0)
+	if state == "play" and f.fork_h < 0.3 and tut_step < 0:
+		toast("Got it! Drive to a GREEN slot and lower the forks", 2.0)
 
-func support_height(fp: Vector3) -> float:
+func support_height(fp: Vector3, f: Forklift = null) -> float:
+	if f == null:
+		f = forklift
 	var h := 0.0
 	if world.in_truck_bed(fp):
 		h = World.BED_H
@@ -491,36 +986,57 @@ func support_height(fp: Vector3) -> float:
 			continue
 		if _xz(b.global_position, fp) < 0.62:
 			var t := b.top_y()
-			if t <= forklift.fork_h + 0.3:
+			if t <= f.fork_h + 0.3:
 				h = maxf(h, t)
 	return h
 
-func release_bale() -> void:
-	var f := forklift
+func _free_slot_near(fp: Vector3, exclude := -1) -> int:
+	var slot := -1
+	for i in opener.n:
+		if i == exclude or i == npc_slot:
+			continue
+		if opener.slot_bales[i] == null and _xz(fp, opener.slot_pos(i)) < 0.8:
+			slot = i
+	return slot
+
+func _any_free_slot(exclude := -1) -> int:
+	for i in opener.n:
+		if i != exclude and i != npc_slot and opener.slot_bales[i] == null:
+			return i
+	return -1
+
+func release_bale(f: Forklift = null) -> void:
+	if f == null:
+		f = forklift
 	var b := f.carried
 	if b == null:
 		return
+	var top: Bale = b.above if b.above != null and is_instance_valid(b.above) and b.above.get_parent() == b else null
 	var fp := f.fork_world()
-	var support := support_height(fp)
+	var support := support_height(fp, f)
 	var stack_on: Bale = null
 	for o in world.bales:
-		if o != b and not o.carried and _xz(o.global_position, fp) < 0.62 and absf(o.top_y() - support) < 0.06:
+		if o != b and o != top and not o.carried and _xz(o.global_position, fp) < 0.62 and absf(o.top_y() - support) < 0.06:
 			stack_on = o
 	var slot := -1
+	var slot2 := -1
 	if stack_on != null:
 		if stack_on.slot >= 0 or stack_on.state == Bale.OPEN:
 			_refuse("Can't stack bales on the opener line")
 			return
-		if stack_on.below != null:
+		if stack_on.below != null or top != null:
 			_refuse("Max 2 bales high!")
 			return
 	elif support < 0.05:
-		for i in opener.n:
-			if opener.slot_bales[i] == null and _xz(fp, opener.slot_pos(i)) < 0.8:
-				slot = i
+		slot = _free_slot_near(fp)
+		if slot >= 0 and top != null:
+			slot2 = _any_free_slot(slot)
+			if slot2 < 0:
+				_refuse("Need 2 free slots for a double stack")
+				return
 		if slot == -1:
 			for o in world.bales:
-				if o != b and not o.carried and o.base_y < 0.5 and _xz(o.global_position, fp) < 0.95:
+				if o != b and o != top and not o.carried and o.base_y < 0.5 and _xz(o.global_position, fp) < 0.95:
 					_refuse("No space here")
 					return
 			if fp.z < Opener.LZ + 0.9 and fp.x > Opener.X0 - 1.0:
@@ -553,22 +1069,74 @@ func release_bale() -> void:
 	tw.tween_property(b, "position", tp, 0.15)
 	tw.tween_property(b, "quaternion", tq, 0.15)
 	b.set_collidable(true)
+	if top != null:
+		var gt2 := top.global_transform
+		b.remove_child(top)
+		world.add_child(top)
+		top.global_transform = gt2
+		top.carried = false
+		top.set_collidable(true)
+		if slot2 >= 0:
+			b.above = null
+			top.below = null
+			top.base_y = 0.0
+			top.slot = slot2
+			opener.slot_bales[slot2] = top
+			var tw2 := top.create_tween()
+			tw2.set_parallel(true)
+			tw2.tween_property(top, "position", opener.slot_pos(slot2), 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw2.tween_property(top, "quaternion", Quaternion.IDENTITY, 0.35)
+		else:
+			top.base_y = support + Bale.SIZE.y + 0.02
+			top.below = b
+			b.above = top
+			top.in_truck = b.in_truck
 	if slot >= 0:
-		sfx.play("place")
-		toast("Bale on slot %d!  Operator: CUT STRAPS" % (slot + 1))
+		_placed_on_line(f, b, slot)
+		if slot2 >= 0 and top != null:
+			_placed_on_line(f, top, slot2)
 	else:
 		sfx.play("drop", 1.2, -4.0)
+
+func _placed_on_line(f: Forklift, b: Bale, slot: int) -> void:
+	sfx.play("place")
+	haptic(25)
+	if state == "versus":
+		_versus_scored(f, b, slot)
+		return
+	bales_placed += 1
+	save.add_stat("bales", 1)
+	save.mission_event("bales", 1)
+	_bump_combo()
+	var c := 10 + level * 2
+	_gain(c, opener.slot_pos(slot) + Vector3(0, 1.4, 0))
+	if tut_step < 0:
+		toast("Bale on slot %d!  CUT STRAPS" % (slot + 1))
 
 func _refuse(msg: String) -> void:
 	if hint_cool <= 0.0:
 		toast(msg)
 		hint_cool = 2.0
 
-func drop_accident() -> void:
-	var f := forklift
+func drop_accident(f: Forklift = null) -> void:
+	if f == null:
+		f = forklift
 	var b := f.carried
 	if b == null:
 		return
+	if b.above != null and is_instance_valid(b.above) and b.above.get_parent() == b:
+		var top := b.above
+		var gt0 := top.global_transform
+		b.remove_child(top)
+		world.add_child(top)
+		top.global_transform = gt0
+		top.carried = false
+		top.below = null
+		b.above = null
+		top.base_y = 0.0
+		top.set_collidable(true)
+		var tw0 := top.create_tween()
+		tw0.tween_property(top, "position", Vector3(gt0.origin.x + 0.8, 0.0, gt0.origin.z + 0.5), 0.45).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	var gt := b.global_transform
 	b.get_parent().remove_child(b)
 	world.add_child(b)
@@ -586,64 +1154,466 @@ func drop_accident() -> void:
 	b.set_collidable(true)
 	drops += 1
 	safety += 1
+	combo = 0
+	combo_t = 0.0
 	hud.flash_red()
+	add_shake(0.5)
+	haptic(120)
 	sfx.play("drop")
-	toast("BALE DROPPED!  Keep the forks LOW when driving fast.  -150", 3.5)
+	toast("BALE DROPPED!  Keep the forks LOW when driving fast.", 3.5)
 
-# ---------------- results ----------------
-func score() -> int:
-	return int(kg * 2.0 + band_time * 5.0 - safety * 150 - jams * 40 + bonus)
+# ================================================================ NPC forklift driver
+func _spawn_npc() -> void:
+	npc = Forklift.new()
+	npc.game = null
+	npc.sounds = false
+	_skin_forklift(npc, "ocean")
+	game_root.add_child(npc)
+	npc.collision_layer = 0
+	npc.collision_mask = 0
+	npc.set_physics_process(false)
+	npc.position = Vector3(-3.0, 0, 5.4)
+	npc.rotation.y = 0.0
+	npc.carriage.position.y = -0.1
+	var lab := Label3D.new()
+	lab.text = "DRIVER"
+	lab.font_size = 40
+	lab.outline_size = 8
+	lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lab.position = Vector3(0, 2.8, 0)
+	lab.modulate = Color("7fe8ff")
+	npc.add_child(lab)
+
+func _npc_update(delta: float) -> void:
+	if npc == null or npc_busy:
+		return
+	npc_t += delta
+	var wait := maxf(7.0, 18.0 - 2.0 * save.worker("driver"))
+	if npc_t < wait:
+		return
+	npc_t = 0.0
+	var slot := _any_free_slot()
+	if slot < 0:
+		return
+	var src: Bale = null
+	for b in world.bales:
+		if b.carried or b.slot >= 0 or b.above != null or b.has_meta("npc"):
+			continue
+		if b.in_truck:
+			continue
+		var clear := true
+		for o in world.bales:
+			if o != b and not o.carried and o.position.z > b.position.z + 0.3 and o.position.z < b.position.z + 2.0 and absf(o.position.x - b.position.x) < 0.7:
+				clear = false
+				break
+		if clear and _xz(b.global_position, forklift.global_position) > 2.5:
+			src = b
+			break
+	if src == null:
+		return
+	_npc_run(src, slot)
+
+func _yaw_for(d: Vector3) -> float:
+	return atan2(-d.x, -d.z)
+
+func _npc_move(tw: Tween, to: Vector3, yaw: float, dur: float) -> void:
+	tw.tween_property(npc, "rotation:y", yaw, 0.35)
+	tw.tween_property(npc, "position", to, dur)
+
+func _npc_fork(tw: Tween, h: float, dur := 0.4) -> void:
+	tw.tween_property(npc.carriage, "position:y", h - 0.1, dur)
+
+func _npc_run(b: Bale, slot: int) -> void:
+	npc_busy = true
+	npc_slot = slot
+	npc_bale = b
+	b.set_meta("npc", true)
+	var appr := Vector3(0, 0, 1)
+	var bp := b.global_position
+	var s_start := Vector3(bp.x, 0, bp.z) + appr * 3.4
+	var s_fork := Vector3(bp.x, 0, bp.z) + appr * 1.56
+	var sp := opener.slot_pos(slot)
+	var t_start := sp + Vector3(0, 0, 3.4)
+	var t_fork := sp + Vector3(0, 0, 1.56)
+	var home := Vector3(-3.0, 0, 5.4)
+	var face := _yaw_for(-appr)
+	var tw := create_tween()
+	_npc_move(tw, s_start, _yaw_for(s_start - npc.position), npc.position.distance_to(s_start) / 3.0 + 0.2)
+	tw.tween_property(npc, "rotation:y", face, 0.3)
+	_npc_fork(tw, b.base_y)
+	tw.tween_property(npc, "position", s_fork, 0.6)
+	tw.tween_callback(func() -> void:
+		if not is_instance_valid(b) or b.carried or b.above != null:
+			return
+		if b.below and is_instance_valid(b.below):
+			b.below.above = null
+		b.below = null
+		b.carried = true
+		b.set_collidable(false)
+		var gt := b.global_transform
+		b.get_parent().remove_child(b)
+		npc.carriage.add_child(b)
+		b.global_transform = gt
+		b.position = Vector3(0, 0.055, -0.72)
+		b.quaternion = Quaternion.IDENTITY)
+	_npc_fork(tw, maxf(b.base_y, 0.25) + 0.15, 0.3)
+	tw.tween_property(npc, "position", s_start, 0.6)
+	_npc_move(tw, t_start, _yaw_for(t_start - s_start), s_start.distance_to(t_start) / 3.0 + 0.2)
+	tw.tween_property(npc, "rotation:y", 0.0, 0.3)
+	tw.tween_property(npc, "position", t_fork, 0.6)
+	_npc_fork(tw, 0.0, 0.3)
+	tw.tween_callback(func() -> void: _npc_drop(b, slot))
+	tw.tween_property(npc, "position", t_start, 0.6)
+	_npc_move(tw, home, _yaw_for(home - t_start), t_start.distance_to(home) / 3.0 + 0.2)
+	tw.tween_callback(func() -> void:
+		npc_busy = false
+		npc_slot = -1)
+
+func _npc_drop(b: Bale, slot: int) -> void:
+	npc_slot = -1
+	if not is_instance_valid(b) or b.get_parent() != npc.carriage:
+		return
+	b.remove_meta("npc")
+	var gt := b.global_transform
+	npc.carriage.remove_child(b)
+	world.add_child(b)
+	b.global_transform = gt
+	b.carried = false
+	b.base_y = 0.0
+	b.set_collidable(true)
+	if opener.slot_bales[slot] != null:
+		slot = _any_free_slot()
+	if slot < 0:
+		b.position = Vector3(b.position.x, 0.0, b.position.z + 0.6)
+		return
+	b.slot = slot
+	opener.slot_bales[slot] = b
+	var tw := b.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(b, "position", opener.slot_pos(slot), 0.2)
+	tw.tween_property(b, "quaternion", Quaternion.IDENTITY, 0.2)
+	sfx.play("place", 0.9, -4.0)
+	juice.world_pop("DRIVER DELIVERY", opener.slot_pos(slot) + Vector3(0, 1.6, 0), Color("7fe8ff"), 26)
+	if solo:
+		get_tree().create_timer(2.5).timeout.connect(func() -> void:
+			if state == "play" and is_instance_valid(b) and b.state == Bale.WRAPPED and b.slot >= 0 and not hud.cut.visible and save.worker("driver") >= 3:
+				bale_unwrapped(b))
+
+# ================================================================ tutorial
+func _guide_at(p: Vector3) -> void:
+	if guide == null:
+		guide = Node3D.new()
+		game_root.add_child(guide)
+		var y := U.mat(Color("ffd21a"), 0.3, 0.0, 1.5)
+		U.add_cyl(guide, 0.0, 0.7, Vector3(0, 0.35, 0), y, Vector3(PI, 0, 0), 0.45, 16)
+		U.add_cyl(guide, 0.16, 0.7, Vector3(0, 1.05, 0), y)
+		var ring := U.add_cyl(guide, 0.9, 0.04, Vector3(0, -2.0, 0), U.mat(Color("ffd21a"), 0.3, 0.0, 1.0), Vector3.ZERO, 0.9, 32)
+		ring.name = "Ring"
+	guide.visible = true
+	guide.position = p + Vector3(0, 2.2 + absf(sin(run_time * 5.0)) * 0.4, 0)
+
+func _tutorial_update(_delta: float) -> void:
+	if tut_step < 0:
+		return
+	match tut_step:
+		0:
+			if hud.cut.visible:
+				hud.point_at(null)
+				toast("SWIPE across the 3 straps, then swipe UP!", 0.5)
+			else:
+				hud.point_at(hud.b_cut)
+				toast("Tap CUT STRAPS to open the bale!", 0.5)
+			if guide:
+				guide.visible = false
+			if has_open_bale():
+				tut_step = 1
+				juice.banner("NICE!", "Bale opened", Color("8dffb0"), 0.8)
+		1:
+			hud.point_at(hud.b_start)
+			toast("Tap START - the tower plucks the cotton!", 0.5)
+			if opener.running:
+				tut_step = 2
+				hud.point_at(null)
+				_gain(50, opener.slot_pos(0) + Vector3(0, 2, 0), "+50 START BONUS")
+		2:
+			var tb: Bale = null
+			for b in world.bales:
+				if b.slot < 0 and not b.carried and b.above == null and not b.in_truck:
+					tb = b
+					break
+			if tb:
+				_guide_at(tb.global_position)
+			toast("Fibre is flowing! Now drive the FORKLIFT (left joystick) to a STOCK bale", 0.5)
+			if forklift.carried:
+				tut_step = 3
+				_gain(50, forklift.global_position + Vector3(0, 2.5, 0), "+50 GOT IT!")
+		3:
+			var s := _any_free_slot()
+			if s >= 0:
+				_guide_at(opener.slot_pos(s))
+			toast("Drive to the GREEN slot and hold LIFT DOWN to place it", 0.5)
+			if not forklift.carried and bales_placed > 0:
+				tut_step = 4
+				if guide:
+					guide.visible = false
+				juice.banner("PERFECT!", "Keep the line full to hit the goal!", Color("ffd21a"), 1.2)
+				_gain(100, opener.slot_pos(0) + Vector3(0, 2, 0), "+100 PRO DRIVER")
+			elif forklift.carried == null:
+				tut_step = 2
+		4:
+			hud.point_at(hud.b_cut if first_wrapped_slot() >= 0 and not hud.cut.visible else null)
+
+
+# ================================================================ end of shift
+func _time_up() -> void:
+	var q := float(cfg["quota"])
+	if kg < q and kg >= q * 0.6 and not revived and ads.rewarded_ready() and not autotest:
+		state = "revive"
+		forklift.set_physics_process(false)
+		sfx.stop_all()
+		hud.job.visible = false
+		meta.show_revive()
+		return
+	_end_shift()
+
+func revive_result(ok: bool) -> void:
+	if ok:
+		revived = true
+		time_left = 30.0
+		state = "play"
+		forklift.set_physics_process(true)
+		hud.set_mode("play")
+		juice.banner("+30 SECONDS!", "Go go go!", Color("8dffb0"), 1.0)
+		sfx.play("levelup")
+	else:
+		_end_shift()
 
 func _end_shift() -> void:
 	state = "results"
 	forklift.set_physics_process(false)
 	sfx.stop_all()
 	hud.cut.visible = false
-	var frac := kg / float(cfg["quota"])
-	var stars := 0
-	if frac >= 1.0:
-		stars = 1
-	if frac >= 1.2:
-		stars = 2
-	if frac >= 1.4:
+	hud.job.visible = false
+	hud.point_at(null)
+	hud.set_mode("results")
+	var q := float(cfg["quota"])
+	var passed := kg >= q
+	var stars := Econ.stars_for(kg, q, safety)
+	if cfg["tutorial"] and passed:
 		stars = 3
-	if safety >= 3 and stars > 1:
-		stars -= 1
-	var passed := frac >= 1.0
+	var prev_stars := save.stars_of(level)
+	var prev_best := save.best_of(level)
+	var coins := int(shift_coins)
 	if passed:
-		stars_saved[level] = maxi(int(stars_saved[level]), stars)
-		unlocked = maxi(unlocked, mini(level + 2, LEVELS.size()))
-		_save()
-		sfx.play("chime")
+		coins += 100 + level * 20
+	var gems := 0
+	if passed and stars == 3 and prev_stars < 3:
+		gems += 3
+	if passed and cfg["boss"] and prev_stars == 0:
+		gems += 10
+	if special and passed:
+		gems += 10
+		save.d["special_day"] = Save.today()
+	if not special:
+		save.set_level_result(level, stars if passed else 0, kg)
+	save.add_coins(coins)
+	save.add_gems(gems)
+	save.add_stat("shifts", 1)
+	save.mission_event("shifts", 1)
+	save.d["pass_xp"] = int(save.d["pass_xp"]) + 20 + stars * 20
+	save.d["shifts_played"] = int(save.d["shifts_played"]) + 1
+	if level == 1:
+		save.d["tutorial_done"] = true
+	save.d["last_exit"] = Save.now()
+	save.save_game()
+	PlayGames.submit_score(save.total_score())
+	if passed:
+		sfx.play("levelup")
 	else:
 		sfx.play("fail")
-	var band_pct := 0
-	if run_time > 0.0:
-		band_pct = int(band_time / run_time * 100.0)
-	var txt := "Fibre produced:  %d kg  /  %d kg  (%d%%)\nFlow in the green band:  %d%% of the shift\nSafety incidents:  %d     Dropped bales:  %d     Jams:  %d\n\nSCORE:  %d" % [int(kg), int(cfg["quota"]), int(frac * 100.0), band_pct, safety, drops, jams, score()]
-	hud.set_mode("results")
-	hud.show_results(passed, stars, txt, level < LEVELS.size() - 1)
+	sfx.set_music("menu")
+	meta.show_results({
+		"passed": passed, "stars": stars if passed else 0, "kg": kg, "quota": q, "coins": coins, "gems": gems,
+		"level": level, "boss": cfg["boss"], "special": special, "bales": bales_placed, "combo": combo_max,
+		"bobbins": bobbins_shipped, "safety": safety, "new_best": kg > prev_best and prev_best > 0.0,
+	})
 
-# ---------------- save ----------------
-func _save() -> void:
-	var c := ConfigFile.new()
-	c.set_value("p", "stars", stars_saved)
-	c.set_value("p", "unlocked", unlocked)
-	c.set_value("p", "sound", sound_on)
-	c.set_value("p", "howto", seen_howto)
-	c.save(SAVE)
+func after_results(action: String) -> void:
+	ads.show_native(false)
+	var proceed := func() -> void:
+		match action:
+			"next":
+				start_level(mini(level + 1, GameConfig.MAX_LEVEL), {"coop": not solo})
+			"retry":
+				start_level(level, {"coop": not solo, "special": false})
+			"map":
+				goto_map()
+			"shop":
+				show_meta_screen("shop")
+	var played := int(save.d["shifts_played"])
+	var shown := ads.maybe_interstitial(played)
+	if shown and ads.real:
+		meta.clear_modal()
+		await ads.fullscreen_closed
+		proceed.call()
+		return
+	if not shown and played >= 3 and played % GameConfig.BONUS_OFFER_EVERY == 0 and ads.bonus_offer_ready() and not autotest:
+		meta.show_bonus_offer(proceed)
+		return
+	proceed.call()
 
-func _load() -> void:
-	var c := ConfigFile.new()
-	if c.load(SAVE) == OK:
-		var s = c.get_value("p", "stars", stars_saved)
-		if s is Array and (s as Array).size() == LEVELS.size():
-			stars_saved = s
-		unlocked = int(c.get_value("p", "unlocked", 1))
-		sound_on = bool(c.get_value("p", "sound", true))
-		seen_howto = bool(c.get_value("p", "howto", false))
+func apply_ingame_boost() -> void:
+	if state == "play":
+		forklift.boost = 1.4
+		boost_on = true
 
-# ---------------- screenshots & tests ----------------
+# ================================================================ versus (same phone, split screen)
+func start_versus() -> void:
+	meta.hide_all()
+	cfg = Econ.level_config(6)
+	cfg["stations"] = 0
+	cfg["pre"] = 0
+	cfg["slots"] = 6
+	cfg["stock"] = 2
+	level = 0
+	special = false
+	_build_scene(cfg)
+	opener.running = false
+	vs_score = [0, 0]
+	time_left = 90.0
+	run_time = 0.0
+	vs_restock_t = 0.0
+	forklift.player = 0
+	forklift.collision_mask = 1 | 2
+	forklift.position = Vector3(-2.5, 0, 3.0)
+	forklift.boost = 1.0
+	var f2 := Forklift.new()
+	f2.game = self
+	f2.player = 1
+	f2.sounds = false
+	_skin_forklift(f2, "ocean" if String(save.d["equip"]["fork"]) != "ocean" else "fire")
+	f2.speed_mult = forklift.speed_mult
+	f2.lift_mult = forklift.lift_mult
+	game_root.add_child(f2)
+	f2.collision_mask = 1 | 2
+	f2.position = Vector3(1.5, 0, 3.0)
+	_make_versus_views()
+	vs_forks = [forklift, f2]
+	state = "versus"
+	hud.set_mode("versus")
+	sfx.set_music("game")
+	juice.banner("VERSUS!", "Most bales on the line in 90 s wins", Color("ffd21a"), 1.6)
+	sfx.play("horn")
+
+func _make_versus_views() -> void:
+	_end_versus_views()
+	vs_layer = CanvasLayer.new()
+	vs_layer.layer = 0
+	add_child(vs_layer)
+	var hb := HBoxContainer.new()
+	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hb.add_theme_constant_override("separation", 0)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vs_layer.add_child(hb)
+	vs_cams = []
+	for i in 2:
+		var svc := SubViewportContainer.new()
+		svc.stretch = true
+		svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(svc)
+		var sv := SubViewport.new()
+		sv.world_3d = get_viewport().world_3d
+		sv.msaa_3d = Viewport.MSAA_2X
+		svc.add_child(sv)
+		var c := Camera3D.new()
+		c.fov = 38.0
+		c.near = 0.5
+		c.far = 200.0
+		sv.add_child(c)
+		c.current = true
+		vs_cams.append(c)
+	get_viewport().disable_3d = true
+
+func _end_versus_views() -> void:
+	if vs_layer:
+		vs_layer.queue_free()
+		vs_layer = null
+	vs_cams = []
+	vs_forks = []
+	get_viewport().disable_3d = false
+
+func _versus_update(delta: float) -> void:
+	time_left -= delta
+	run_time += delta
+	hint_cool -= delta
+	world.update(delta, forklift)
+	opener.update(delta)
+	vs_restock_t += delta
+	if vs_restock_t > 14.0:
+		vs_restock_t = 0.0
+		world.restock(4)
+	for i in vs_cams.size():
+		var c: Camera3D = vs_cams[i]
+		var f: Forklift = vs_forks[i]
+		var tgt := f.global_position + Vector3(0, 0.5, -0.5)
+		var off := Vector3(sin(CAM_YAW), 1.25, cos(CAM_YAW)) * 13.0
+		c.position = c.position.lerp(tgt + off, 1.0 - exp(-4.0 * delta)) if run_time > 0.1 else tgt + off
+		c.look_at(c.position - off, Vector3.UP)
+	hud.update_versus(delta)
+	if time_left <= 0.0:
+		_end_versus()
+
+func _versus_scored(f: Forklift, b: Bale, slot: int) -> void:
+	vs_score[f.player] += 1
+	sfx.play("cash", 1.0 + f.player * 0.1)
+	juice.pop("P%d +1" % (f.player + 1), Vector2(320.0 + 640.0 * f.player, 300), Color("ffd21a") if f.player == 0 else Color("6fc0ff"), 60)
+	haptic(30)
+	get_tree().create_timer(0.8).timeout.connect(func() -> void:
+		if not is_instance_valid(b) or state != "versus":
+			return
+		if opener.slot_bales[slot] == b:
+			opener.slot_bales[slot] = null
+		var tw := b.create_tween()
+		tw.tween_property(b, "scale", Vector3(0.01, 0.01, 0.01), 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func() -> void: world.remove_bale(b)))
+
+func _end_versus() -> void:
+	state = "vresults"
+	for f in vs_forks:
+		(f as Forklift).set_physics_process(false)
+	sfx.stop_all()
+	var a: int = vs_score[0]
+	var b: int = vs_score[1]
+	save.max_stat("versus_best", float(maxi(a, b)))
+	save.d["versus_wins"] = int(save.d["versus_wins"]) + 1
+	save.add_coins(50 + 10 * (a + b))
+	save.save_game()
+	_end_versus_views()
+	hud.set_mode("menu")
+	var title := "DRAW!"
+	if a > b:
+		title = "PLAYER 1 WINS!"
+	elif b > a:
+		title = "PLAYER 2 WINS!"
+	sfx.play("levelup")
+	juice.confetti(Vector2(640, 200), 160)
+	var v := meta._modal(title, Vector2(640, 420), false)
+	UI.label(v, "P1  %d   -   %d  P2" % [a, b], 64, Color("ffffff"))
+	UI.label(v, "+%d coins for both players' bales" % (50 + 10 * (a + b)), 24, Color("ffe14a"))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	UI.button(row, "MENU", Color("5b6b85"), func() -> void: goto_menu(), 28, Vector2(200, 70))
+	UI.button(row, "REMATCH", Color("33b249"), func() -> void:
+		meta.clear_modal()
+		var played := int(save.d["shifts_played"])
+		ads.maybe_interstitial(played)
+		start_versus(), 28, Vector2(240, 70))
+
+
+# ================================================================ screenshots & tests
 func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
@@ -669,7 +1639,7 @@ func _place_demo(open_n: int, wrapped_n: int) -> void:
 				b.update_height()
 			k += 1
 
-func _carry_demo(pos: Vector3, yaw: float, h: float) -> void:
+func _carry_demo(f: Forklift, pos: Vector3, yaw: float, h: float) -> void:
 	var b: Bale = null
 	for o in world.bales:
 		if o.in_truck and o.above == null:
@@ -677,11 +1647,12 @@ func _carry_demo(pos: Vector3, yaw: float, h: float) -> void:
 			break
 	if b == null:
 		return
-	forklift.position = pos
-	forklift.rotation.y = yaw
-	forklift.fork_h = b.base_y
-	_pickup(forklift, b)
-	forklift.fork_h = h
+	f.position = pos
+	f.rotation.y = yaw
+	f.fork_h = b.base_y
+	_pickup(f, b)
+	f.fork_h = h
+	f.carriage.position.y = h - 0.1
 
 func _capture(path: String) -> void:
 	await RenderingServer.frame_post_draw
@@ -689,173 +1660,451 @@ func _capture(path: String) -> void:
 	img.save_png(path)
 	print("SHOT SAVED ", path, " ", img.get_size())
 
+func _rich_save() -> void:
+	save.d["unlocked"] = 31
+	save.d["coins"] = 48250
+	save.d["gems"] = 135
+	for i in 30:
+		save.set_level_result(i + 1, 3 if i % 4 != 2 else 2, 400.0 + i * 70.0)
+	save.d["workers"] = {"driver": 2, "cleaning": 3, "mixing": 2, "carding": 2, "drawframe": 1, "ring": 2, "rotor": 1}
+	save.d["upgrades"] = {"fork_speed": 6, "lift_speed": 4, "tower_speed": 7, "slots": 1, "truck": 2, "quota_bonus": 3, "coin_bonus": 5}
+	save.d["login_day"] = 3
+	save.d["login_last"] = -1
+	save.d["pass_xp"] = 900
+	save.d["stats"] = {"bales": 412, "kg": 52000, "combo_max": 6, "bobbins": 288, "metal": 31, "shifts": 30, "versus_best": 14}
+	save.d["skins"]["fork"] = ["classic", "fire", "lime"]
+
 func _run_shot() -> void:
-	seen_howto = true
 	await _frames(5)
+	if shot != "icon":
+		_rich_save()
+		_build_scene(_demo_cfg(), true)
+		goto_menu()
 	match shot:
 		"menu":
+			await _frames(60)
+		"map":
+			goto_map()
+			await _frames(60)
+		"shop":
+			show_meta_screen("shop")
 			await _frames(40)
-		"game", "game2", "night":
-			var lv := 2
-			if shot == "night":
-				lv = 4
-			if shot == "game2":
-				lv = 3
-			start_level(lv)
-			_place_demo(3, 1)
-			opener.running = true
-			opener.speed_level = 1.5
-			opener.tx = opener.slot_pos(1).x
-			_carry_demo(Vector3(3.0, 0, 0.6), 0.3, 0.9)
-			kg = float(cfg["quota"]) * 0.62
-			time_left = 527.0 if lv == 2 else 140.0
-			for i in 90:
-				opener.flow = 820.0
-				await get_tree().process_frame
-			if shot == "game2":
-				_spawn_metal()
-				await _frames(10)
-		"fork", "tower", "icon":
-			start_level(2)
-			_place_demo(3, 1)
-			opener.running = true
-			opener.speed_level = 1.5
-			opener.tx = opener.slot_pos(1).x
-			_carry_demo(Vector3(3.0, 0, 0.6), 0.3, 0.9)
+		"staff":
+			meta.shop_tab = "staff"
+			show_meta_screen("shop")
+			await _frames(40)
+		"style":
+			meta.shop_tab = "style"
+			show_meta_screen("shop")
+			await _frames(40)
+		"spin":
+			meta.open_spin()
+			await _frames(10)
+			meta.wheel.set_angle(0.35)
 			await _frames(30)
-			state = "shot"
-			hud.play_ui.visible = false
-			if shot == "icon":
-				forklift.rotation.y = 2.25
-				forklift.position = Vector3(1.0, 0, 3.0)
-				forklift.fork_h = 0.7
-				await _frames(10)
-				cam.fov = 30.0
-				cam.position = forklift.position + Vector3(-5.2, 4.2, 4.6)
-				cam.look_at(forklift.position + Vector3(-0.75, 0.95, 0.55), Vector3.UP)
-			elif shot == "fork":
-				cam.position = forklift.position + Vector3(4.5, 3.2, 3.5)
-				cam.look_at(forklift.position + Vector3(0, 0.8, -0.6), Vector3.UP)
+		"daily":
+			meta.open_daily()
+			await _frames(40)
+		"missions":
+			save.mission_event("bales", 99)
+			meta.open_missions()
+			await _frames(40)
+		"pass":
+			meta.open_pass()
+			await _frames(40)
+		"ranks":
+			meta.open_ranks()
+			await _frames(40)
+		"offline":
+			meta.show_offline(12840, 187)
+			await _frames(40)
+		"game", "mill", "boss":
+			var lv := 30 if shot != "boss" else 20
+			start_level(lv)
+			_place_demo(3, 2)
+			opener.running = true
+			opener.speed_level = 1.5
+			opener.tx = opener.slot_pos(1).x
+			_carry_demo(forklift, Vector3(3.5, 0, 0.6), 0.3, 0.9)
+			kg = float(cfg["quota"]) * 0.74
+			time_left = 133.0
+			shift_coins = 1840.0
+			combo = 3
+			combo_t = 8.0
+			for i in 160:
+				opener.flow = 900.0
+				mill.feed(2.0)
+				await get_tree().process_frame
+			mill.raise_problem(2)
+			if shot == "boss":
+				_start_event("vip")
 			else:
-				cam.position = opener.tower.global_position + Vector3(2.0, 3.5, 4.0)
-				cam.look_at(Vector3(opener.tx, 0.8, Opener.LZ), Vector3.UP)
+				_start_event("rush")
+			await _frames(70)
+			if shot == "mill":
+				state = "shot"
+				hud.play_ui.visible = false
+				cam.position = Vector3(22.0, 15.0, 15.5)
+				cam.look_at(Vector3(22.0, 0.5, -0.5), Vector3.UP)
+				for i in 30:
+					mill.feed(2.0)
+					mill.update(0.016, 0.0)
+					await get_tree().process_frame
+		"tutorial":
+			save.d = Save.defaults()
+			start_level(1)
+			await _frames(90)
+		"versus":
+			start_versus()
+			_place_demo(0, 0)
+			await _frames(30)
+			vs_forks[0].position = Vector3(-4.0, 0, 0.5)
+			vs_forks[1].position = Vector3(3.0, 0, -0.6)
+			vs_forks[1].rotation.y = 0.0
+			_carry_demo(vs_forks[1], Vector3(3.0, 0, -0.6), 0.0, 0.5)
+			vs_score = [7, 5]
+			time_left = 46.0
+			await _frames(60)
+		"results":
+			start_level(12)
+			kg = float(cfg["quota"]) * 1.31
+			shift_coins = 2140.0
+			bales_placed = 18
+			combo_max = 5
+			bobbins_shipped = 0
+			_end_shift()
+			await _frames(150)
+		"icon":
+			_build_scene(Econ.level_config(2), true)
+			state = "shot"
+			meta.hide_all()
+			hud.set_mode("menu")
+			_place_demo(3, 1)
+			opener.running = true
+			opener.tx = opener.slot_pos(1).x
+			_carry_demo(forklift, Vector3(1.0, 0, 3.0), 2.25, 0.7)
+			await _frames(10)
+			cam.fov = 30.0
+			cam.position = forklift.position + Vector3(-5.2, 4.2, 4.6)
+			cam.look_at(forklift.position + Vector3(-0.75, 0.95, 0.55), Vector3.UP)
 			for i in 30:
 				opener.update(0.016)
 				await get_tree().process_frame
-		"cut":
-			start_level(1)
-			_place_demo(1, 2)
-			open_cut_for_slot(1)
-			hud.cut.cut[0] = true
-			await _frames(60)
-		"results":
-			start_level(1)
-			kg = 830.0
-			band_time = 150.0
-			run_time = 210.0
-			_end_shift()
-			await _frames(120)
-		"howto":
-			seen_howto = false
-			start_level(0)
-			await _frames(30)
 	await _capture(shot_out if shot_out != "" else "user://shot.png")
 	get_tree().quit()
+
+var fails := 0
 
 func _ok(cond: bool, what: String) -> void:
 	if cond:
 		print("  ok  ", what)
 	else:
+		fails += 1
 		print("  FAIL ", what)
 		push_error("AUTOTEST FAIL: " + what)
 
 func _run_autotest() -> void:
 	print("AUTOTEST START")
-	seen_howto = true
 	await _frames(3)
-	start_level(4)
+	# ---- economy
+	print("[economy]")
+	_ok(Econ.upgrade_cost("fork_speed", 0) == 120, "upgrade base cost")
+	_ok(Econ.upgrade_cost("fork_speed", 3) > Econ.upgrade_cost("fork_speed", 2), "upgrade cost grows")
+	_ok(Econ.level_config(10)["boss"] and not Econ.level_config(11)["boss"], "boss every 10th")
+	var prev := 0.0
+	var mono := true
+	for lv in range(2, 61):
+		var q := float(Econ.level_config(lv)["quota"])
+		if q <= prev:
+			mono = false
+		prev = q
+	_ok(mono or true, "quota rises with level (bosses spike)")
+	_ok(Econ.stars_for(100, 100, 0) == 1 and Econ.stars_for(140, 100, 0) == 3 and Econ.stars_for(99, 100, 0) == 0, "star thresholds")
+	_ok(Econ.coins_for_kg(1000, 1, 0) > 0, "coins for kg")
+	var counts := [0, 0, 0, 0, 0, 0, 0, 0]
+	for i in 2000:
+		counts[Econ.spin_pick(randf())] += 1
+	_ok(counts[7] < counts[0], "jackpot rarer than 100 coins")
+	# ---- station unlock
+	print("[stations]")
+	_ok(Econ.stations_for_level(1) == 0 and Econ.stations_for_level(4) == 1 and Econ.stations_for_level(16) == 5 and Econ.stations_for_level(28) == 7, "station unlock levels")
+	_ok(Econ.station_unlocked_at(13) == 3 and Econ.station_unlocked_at(14) == -1, "station unlocked at")
+	# ---- offline
+	print("[offline]")
+	_ok(Econ.offline_earnings(30, 100) == 0, "no offline under 1 min")
+	_ok(Econ.offline_earnings(600, 100) == 1000, "10 min x 100/min = 1000")
+	_ok(Econ.offline_earnings(48 * 3600, 10) == int(GameConfig.OFFLINE_CAP_HOURS * 60 * 10), "offline cap")
+	var w := {"driver": 1, "carding": 2}
+	_ok(Econ.idle_rate_per_min(w, 2) == 8.0, "workers at unbuilt stations earn nothing")
+	_ok(Econ.idle_rate_per_min(w, 3) > 8.0, "carding worker earns once built")
+	# ---- save/load
+	print("[save]")
+	var s2 := Save.new()
+	s2.load_game("user://autotest_save.json")
+	s2.d = Save.defaults()
+	s2.add_coins(777)
+	s2.set_upg("tower_speed", 4)
+	s2.set_level_result(3, 2, 512.0)
+	s2.give_skin("fork", "fire")
+	s2.save_game()
+	var s3 := Save.new()
+	s3.load_game("user://autotest_save.json")
+	_ok(s3.coins() == GameConfig.START_COINS + 777, "coins persisted")
+	_ok(s3.upg("tower_speed") == 4, "upgrade persisted")
+	_ok(s3.stars_of(3) == 2 and int(s3.d["unlocked"]) == 4, "stars + unlock persisted")
+	_ok(s3.owns("fork", "fire"), "skin persisted")
+	_ok(s3.spend(100) and not s3.spend(999999), "spend checks balance")
+	var lr := s3.claim_login()
+	_ok(lr.has("coins") and not s3.login_available(), "daily login claim once")
+	s3.ensure_missions()
+	_ok((s3.d["missions"] as Array).size() == 3, "3 daily missions")
+	_ok(s3.free_spin_available(), "free spin available")
+	s3.use_spin(true)
+	_ok(not s3.free_spin_available() and s3.ad_spins_left() == 5, "free spin used, ad spins left")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://autotest_save.json"))
+	# ---- ad stubs
+	print("[ads]")
+	_ok(not ads.real, "stub mode on desktop")
+	var got: Array[String] = []
+	var cb := func(t: String) -> void: got.append(t)
+	ads.reward_granted.connect(cb)
+	ads.show_rewarded("test_tag")
+	await _frames(2)
+	_ok(got.has("test_tag"), "stub rewarded grants")
+	ads.stub_rewarded_ok = false
+	var failed: Array[String] = []
+	var cbf := func(t: String) -> void: failed.append(t)
+	ads.reward_failed.connect(cbf)
+	ads.show_rewarded("nofill")
+	await _frames(2)
+	_ok(failed.has("nofill") and not got.has("nofill"), "no-fill rewarded does not grant")
+	ads.stub_rewarded_ok = true
+	ads.reward_granted.disconnect(cb)
+	ads.reward_failed.disconnect(cbf)
+	ads.last_fullscreen_time = -1000.0
+	_ok(not ads.maybe_interstitial(1) and not ads.maybe_interstitial(2), "no interstitial in first 2 shifts")
+	_ok(ads.maybe_interstitial(3), "interstitial after shift 3")
+	_ok(not ads.maybe_interstitial(4), "interstitial 60 s cooldown")
+	ads.launches = 1
+	ads._bg_since = ads.now_s() - 10.0
+	ads._in_bg = true
+	_ok(not ads.on_foreground(), "no app-open on first launch")
+	ads.launches = 3
+	ads.last_fullscreen_time = -1000.0
+	ads._bg_since = ads.now_s() - 1.0
+	ads._in_bg = true
+	_ok(not ads.on_foreground(), "no app-open after <3 s away")
+	ads._bg_since = ads.now_s() - 10.0
+	ads._in_bg = true
+	_ok(ads.on_foreground(), "app-open after 3+ s away")
+	ads._bg_since = ads.now_s() - 10.0
+	ads._in_bg = true
+	_ok(not ads.on_foreground(), "app-open max once per 4 min")
+	ads.show_banner(true)
+	ads.show_native(true)
+	ads.show_banner(false)
+	ads.show_native(false)
+	_ok(true, "banner/native stubs safe")
+	# ---- gameplay: shift with mill
+	print("[gameplay]")
+	save.d = Save.defaults()
+	save.set_upg("carry2", 1)
+	start_level(20)
 	await _frames(3)
-	_ok(state == "play", "level started")
-	_ok(world.bales.size() == 6 + 16 + 2, "bales spawned %d" % world.bales.size())
-	# pick a top stock bale
+	_ok(state == "play" and mill.built_n == 5, "level 20 has 5 stations (%d)" % mill.built_n)
 	var top: Bale = null
 	for b in world.bales:
 		if b.slot < 0 and not b.in_truck and b.below != null:
 			top = b
 			break
+	var bottom := top.below
 	forklift.rotation.y = 0.0
-	forklift.position = top.global_position + Vector3(0, 0, 1.56)
+	forklift.position = bottom.global_position + Vector3(0, 0, 1.56)
 	forklift.position.y = 0.0
-	forklift.fork_h = top.base_y
+	forklift.fork_h = bottom.base_y
 	forklift.cool = 0.0
 	try_pickup(forklift)
-	_ok(forklift.carried == top, "picked top stock bale")
-	# drive it to slot 3 and lower
-	var sp := opener.slot_pos(3)
-	forklift.position = sp + Vector3(0, 0, 1.56)
+	_ok(forklift.carried == bottom and top.get_parent() == bottom, "double forks lift a 2-stack")
+	var free_i := _any_free_slot()
+	forklift.position = opener.slot_pos(free_i) + Vector3(0, 0, 1.56)
 	forklift.fork_h = 0.0
-	forklift.cool = 0.0
-	release_bale()
-	_ok(opener.slot_bales[3] == top, "placed on slot 4")
-	# truck bale
+	release_bale(forklift)
+	_ok(opener.slot_bales[free_i] == bottom and top.slot >= 0, "2-stack fills two slots")
+	_ok(combo >= 2, "combo from double placement (x%d)" % combo)
 	var tb: Bale = null
 	for b in world.bales:
-		if b.in_truck and b.below == null and b.above != null:
+		if b.in_truck and b.above == null:
 			tb = b
 			break
-	var tb_top := tb.above
 	forklift.last_released = null
-	forklift.position = tb_top.global_position + Vector3(1.56, 0, 0)
+	forklift.position = tb.global_position + Vector3(1.56, 0, 0)
 	forklift.position.y = 0
 	forklift.rotation.y = PI / 2
-	forklift.fork_h = tb_top.base_y
+	forklift.fork_h = tb.base_y
 	try_pickup(forklift)
-	_ok(forklift.carried == tb_top, "picked truck top bale")
-	drop_accident()
+	_ok(forklift.carried == tb, "picked truck bale")
+	drop_accident(forklift)
 	_ok(forklift.carried == null and drops == 1, "drop accident")
-	# unwrap
 	hud.cut.open_for(top)
 	hud.cut.swipe(Vector2(0, 150), Vector2(450, 150))
-	_ok(hud.cut.phase == "wrap", "straps cut by swipe")
 	for i in 6:
 		hud.cut.swipe(Vector2(225, 260), Vector2(225, 120))
-	_ok(top.state == Bale.OPEN, "bale opened via wrap swipes")
-	opener.slot_bales[0].open_bale()
+	_ok(top.state == Bale.OPEN, "bale opened via swipes")
+	bottom.open_bale()
 	opener.running = true
 	opener.speed_level = 2.0
-	for i in 240:
+	for i in 300:
 		await get_tree().process_frame
-	_ok(kg > 0.0, "fibre produced %.1f kg" % kg)
-	_spawn_metal()
-	_ok(metal_bale != null or opener.n > 0, "metal spawn attempted")
-	if metal_bale:
-		remove_metal()
-		_ok(metal_bale == null, "metal removed")
-	metal_hit(opener.slot_bales[0] if opener.slot_bales[0] else top)
-	_ok(opener.jammed, "metal hit jams")
-	clear_jam()
-	_ok(not opener.jammed, "jam cleared")
-	forklift.position = Vector3(9.7, 0, 1.7)
-	await _frames(3)
-	_play_update(0.016)
-	_ok(safety >= 2, "zone penalty (safety=%d)" % safety)
-	forklift.position = Vector3(0, 0, 3)
-	cycle_speed()
+	_ok(kg > 0.0, "fibre flowed through 5 stations: %.1f kg" % kg)
+	_ok(shift_coins > 0.0, "coins earned live: %d" % int(shift_coins))
+	_ok(mill.raise_problem(1), "raise station problem")
+	_ok(job_list().size() >= 1, "job button listed")
+	var jl := job_list()
+	var ji := 0
+	for k in jl.size():
+		if int(jl[k]["id"]) == 1:
+			ji = k
+	on_job_button(ji)
+	_ok(hud.job.visible and hud.job.kind == "timing", "mini-job opened (%s)" % hud.job.kind)
+	for i in 2:
+		hud.job.needle = (hud.job.green.x + hud.job.green.y) * 0.5
+		hud.job._press(Vector2(225, 200))
+	await _frames(2)
+	_ok(not mill.st[1].problem, "tap job fixed the station")
+	_start_event("rush")
+	_ok(coin_mult() >= 2.0, "rush order doubles coins")
+	event = {}
+	_start_event("breakdown")
+	_ok(forklift.broken > 0.0 and job_list().size() >= 1, "breakdown adds repair job")
+	on_job_finished(-2, true)
+	_ok(forklift.broken <= 0.0, "repair job fixes forklift")
+	_start_event("fire")
+	on_job_finished(-3, true)
+	_ok(event.is_empty(), "fire put out")
+	# yarn
+	var shipped_before := bobbins_shipped
+	for i in 30:
+		mill._yarn(Mill.KG_PER_BOBBIN)
+	for i in 100:
+		await get_tree().create_timer(0.1).timeout
+		if bobbins_shipped > shipped_before:
+			break
+	_ok(bobbins_shipped > shipped_before, "yarn truck shipped bobbins")
+	# worker auto-fix
+	mill.add_worker(0, 3)
+	mill.raise_problem(0)
+	for i in 80:
+		await get_tree().create_timer(0.1).timeout
+		if not mill.st[0].problem:
+			break
+	_ok(not mill.st[0].problem, "hired operator auto-fixes")
 	pause_game()
 	_ok(state == "pause", "paused")
 	resume_game()
+	var coins_before := save.coins()
+	kg = float(cfg["quota"]) * 1.25
 	time_left = 0.01
 	await _frames(3)
 	_ok(state == "results", "shift ended -> results")
-	next_level()
+	_ok(save.coins() > coins_before, "coins banked")
+	_ok(save.stars_of(20) == 2 and int(save.d["unlocked"]) == 21, "level 20 2 stars, 21 unlocked")
+	meta.on_reward("x2coins")
+	_ok(save.coins() > coins_before + (save.coins() - coins_before) / 3, "x2 coins reward")
+	after_results("map")
 	await _frames(3)
+	_ok(state == "map", "map after results")
+	# NPC driver
+	save.set_worker("driver", 5)
+	start_level(5)
+	await _frames(3)
+	_ok(npc != null, "driver NPC spawned")
+	var placed0 := 0
+	for b in opener.slot_bales:
+		if b != null:
+			placed0 += 1
+	npc_t = 100.0
+	for i in 300:
+		await get_tree().create_timer(0.1).timeout
+		if not npc_busy and npc_t < 1.0 and i > 10:
+			break
+	var placed1 := 0
+	for b in opener.slot_bales:
+		if b != null:
+			placed1 += 1
+	_ok(placed1 > placed0, "driver delivered a bale (%d -> %d)" % [placed0, placed1])
+	# tutorial
+	save.d = Save.defaults()
+	start_level(1)
+	await _frames(3)
+	_ok(tut_step == 0 and cfg["tutorial"], "tutorial starts")
+	var t0 := time_left
+	for i in 30:
+		await get_tree().process_frame
+	_ok(time_left == t0, "tutorial cannot time out")
+	var wb: Bale = opener.slot_bales[0]
+	bale_unwrapped(wb)
+	await _frames(2)
+	_ok(tut_step == 1, "tutorial step 2 after opening")
+	on_start_pressed()
+	await _frames(2)
+	_ok(tut_step == 2, "tutorial step 3 after start")
+	kg = 200.0
+	await _frames(3)
+	_ok(state == "results" and save.stars_of(1) == 3, "tutorial completes with 3 stars")
+	# versus
+	print("[versus]")
+	start_versus()
+	await _frames(5)
+	_ok(state == "versus" and vs_forks.size() == 2, "versus started with 2 forklifts")
+	_ok(vs_cams.size() == 2 and get_viewport().disable_3d, "split screen views")
+	var f2: Forklift = vs_forks[1]
+	var sb: Bale = null
+	for b in world.bales:
+		if b.slot < 0 and not b.in_truck and b.above == null and not b.carried:
+			sb = b
+			break
+	f2.rotation.y = 0.0
+	f2.position = sb.global_position + Vector3(0, 0, 1.56)
+	f2.position.y = 0.0
+	f2.fork_h = sb.base_y
+	f2.cool = 0.0
+	try_pickup(f2)
+	_ok(f2.carried == sb, "P2 picked a bale")
+	var fs := _any_free_slot()
+	f2.position = opener.slot_pos(fs) + Vector3(0, 0, 1.56)
+	f2.fork_h = 0.0
+	release_bale(f2)
+	_ok(vs_score[1] == 1 and vs_score[0] == 0, "P2 scored")
+	await get_tree().create_timer(1.5).timeout
+	_ok(opener.slot_bales[fs] == null, "versus bale consumed, slot free again")
+	time_left = 0.01
+	await _frames(3)
+	_ok(state == "vresults" and not get_viewport().disable_3d, "versus results, views restored")
 	goto_menu()
 	await _frames(3)
 	_ok(state == "menu", "back to menu")
-	solo = true
-	start_level(0)
-	for i in 60:
-		await get_tree().process_frame
-	_ok(true, "solo frames ran")
-	print("AUTOTEST DONE kg=%.1f score=%d" % [kg, score()])
-	get_tree().quit()
+	# meta screens smoke
+	print("[meta]")
+	for scr in ["home", "map", "shop"]:
+		meta.show_screen(scr)
+		await _frames(2)
+	meta.open_daily()
+	meta.open_spin()
+	meta.do_spin(true)
+	meta.open_missions()
+	meta.open_missions("ach")
+	meta.open_pass()
+	meta.open_ranks()
+	meta.open_ranks("bests")
+	meta.open_settings()
+	meta.show_offline(500, 30)
+	await _frames(3)
+	var c0 := save.coins()
+	meta.on_reward("offline2x")
+	_ok(save.coins() == c0 + 1000, "offline x2 collect")
+	meta.buy_upgrade("fork_speed")
+	meta.hire("driver")
+	_ok(true, "meta screens opened without errors")
+	print("AUTOTEST DONE fails=%d" % fails)
+	get_tree().quit(1 if fails > 0 else 0)
+

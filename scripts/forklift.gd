@@ -25,6 +25,19 @@ var beacon_mat: StandardMaterial3D
 var _beep_t := 0.0
 var _t := 0.0
 var tilt := 0.0
+var body_col := Color("f8b814")
+var accent_col := Color("2d3138")
+var vest_col := Color("ff7a1a")
+var hat_col := Color("ffd21a")
+var metal_skin := false
+var speed_mult := 1.0
+var lift_mult := 1.0
+var fork_bonus := 0.0
+var boost := 1.0
+var broken := 0.0
+var player := 0
+var sounds := true
+var smoke: CPUParticles3D
 
 func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
@@ -39,8 +52,8 @@ func _ready() -> void:
 	_build()
 
 func _build() -> void:
-	var yellow := U.mat(Color("f8b814"), 0.42, 0.05)
-	var dark := U.mat(Color("2d3138"), 0.55, 0.3)
+	var yellow := U.mat(body_col, 0.25 if metal_skin else 0.42, 0.75 if metal_skin else 0.05)
+	var dark := U.mat(accent_col, 0.55, 0.3)
 	var black := U.mat(Color("1b1c1f"), 0.85)
 	var steel := U.mat(Color("aab0b8"), 0.4, 0.35)
 	var fork_m := U.mat(Color("3a3e45"), 0.5, 0.5)
@@ -52,12 +65,12 @@ func _build() -> void:
 	U.add_box(self, Vector3(0.5, 0.48, 0.12), Vector3(0, 1.08, 0.27), black, 0.05)
 	U.add_cyl(self, 0.035, 0.45, Vector3(0, 0.98, -0.38), dark, Vector3(-0.5, 0, 0))
 	U.add_cyl(self, 0.16, 0.04, Vector3(0, 1.18, -0.3), black, Vector3(-1.0, 0, 0))
-	var vest := U.mat(Color("ff7a1a"), 0.7)
+	var vest := U.mat(vest_col, 0.7)
 	U.add_box(self, Vector3(0.42, 0.46, 0.3), Vector3(0, 1.14, 0.04), vest, 0.13)
 	U.add_box(self, Vector3(0.44, 0.06, 0.31), Vector3(0, 1.08, 0.04), U.mat(Color("e8f0f0"), 0.3, 0.0, 0.4), 0.02)
 	U.add_sphere(self, 0.15, Vector3(0, 1.49, 0.0), U.mat(Color("e7b088"), 0.8))
-	U.add_sphere(self, 0.17, Vector3(0, 1.57, 0.0), U.mat(Color("ffd21a"), 0.35), Vector3(1.0, 0.62, 1.0))
-	U.add_cyl(self, 0.2, 0.02, Vector3(0, 1.55, -0.02), U.mat(Color("ffd21a"), 0.35))
+	U.add_sphere(self, 0.17, Vector3(0, 1.57, 0.0), U.mat(hat_col, 0.35), Vector3(1.0, 0.62, 1.0))
+	U.add_cyl(self, 0.2, 0.02, Vector3(0, 1.55, -0.02), U.mat(hat_col, 0.35))
 	for px in [-0.5, 0.5]:
 		for pz in [-0.55, 0.78]:
 			U.add_box(self, Vector3(0.07, 1.3, 0.07), Vector3(px, 1.42, pz), dark, 0.02)
@@ -93,10 +106,39 @@ func _build() -> void:
 	carriage = Node3D.new()
 	mast.add_child(carriage)
 	U.add_box(carriage, Vector3(0.84, 0.5, 0.07), Vector3(0, 0.32, -0.12), fork_m, 0.03)
-	U.add_box(carriage, Vector3(0.84, 0.06, 0.06), Vector3(0, 0.58, -0.12), U.mat(Color("f8b814"), 0.4), 0.02)
+	U.add_box(carriage, Vector3(0.84, 0.06, 0.06), Vector3(0, 0.58, -0.12), U.mat(body_col, 0.4), 0.02)
+	smoke = CPUParticles3D.new()
+	smoke.emitting = false
+	smoke.amount = 24
+	smoke.lifetime = 1.4
+	smoke.position = Vector3(0.3, 1.2, 0.9)
+	smoke.direction = Vector3(0, 1, 0)
+	smoke.spread = 25.0
+	smoke.gravity = Vector3(0, 0.6, 0)
+	smoke.initial_velocity_min = 0.5
+	smoke.initial_velocity_max = 1.0
+	smoke.scale_amount_min = 0.6
+	smoke.scale_amount_max = 1.4
+	var sm := SphereMesh.new()
+	sm.radius = 0.16
+	sm.height = 0.32
+	sm.radial_segments = 6
+	sm.rings = 3
+	var smm := StandardMaterial3D.new()
+	smm.albedo_color = Color(0.25, 0.25, 0.27, 0.8)
+	smm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.material = smm
+	smoke.mesh = sm
+	add_child(smoke)
 	for fx in [-0.27, 0.27]:
 		U.add_box(carriage, Vector3(0.13, 0.05, 1.18), Vector3(fx, 0.03, -0.72), fork_m, 0.018)
 		U.add_box(carriage, Vector3(0.13, 0.48, 0.05), Vector3(fx, 0.26, -0.15), fork_m, 0.018)
+
+func break_down(sec: float) -> void:
+	broken = sec
+	smoke.emitting = true
+	speed = 0.0
 
 func fork_world() -> Vector3:
 	var p := global_transform * Vector3(0, 0, FORK_Z)
@@ -107,8 +149,11 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	cool = maxf(0.0, cool - delta)
 	var dir := Vector3.ZERO
-	if enabled and game:
-		dir = game.cam_dir(move_input)
+	if broken > 0.0:
+		broken -= delta
+		smoke.emitting = broken > 0.0
+	if enabled and game and broken <= 0.0:
+		dir = game.cam_dir(move_input, self)
 	var mag := minf(dir.length(), 1.0)
 	var fwd := -global_transform.basis.z
 	fwd.y = 0.0
@@ -128,7 +173,7 @@ func _physics_process(delta: float) -> void:
 			want = wrapf(ang + PI, -PI, PI)
 		turn = clampf(want * 4.0, -TURN_RATE, TURN_RATE)
 		var f := clampf(1.0 - absf(want) / 1.7, 0.18, 1.0)
-		var mx := MAX_SPEED
+		var mx := MAX_SPEED * speed_mult * boost
 		if carried and fork_h > 1.0:
 			mx *= 0.6
 		target = mx * mag * f * (-0.7 if rev else 1.0)
@@ -148,14 +193,14 @@ func _physics_process(delta: float) -> void:
 	# lift
 	var minh := 0.0
 	if carried and game:
-		minh = game.support_height(fork_world())
+		minh = game.support_height(fork_world(), self)
 	if enabled:
-		fork_h += lift_input * LIFT_SPEED * delta
+		fork_h += lift_input * LIFT_SPEED * lift_mult * delta
 	if carried and lift_input < 0.0 and fork_h <= minh + 0.001 and cool <= 0.0 and game:
 		fork_h = minh
-		game.release_bale()
+		game.release_bale(self)
 		cool = 0.5
-	fork_h = clampf(fork_h, minh, FORK_MAX)
+	fork_h = clampf(fork_h, minh, FORK_MAX + fork_bonus)
 	if not carried and game:
 		if last_released and is_instance_valid(last_released):
 			var lp := last_released.global_position
@@ -165,7 +210,7 @@ func _physics_process(delta: float) -> void:
 		if cool <= 0.0:
 			game.try_pickup(self)
 	if carried and fork_h > 1.25 and absf(speed) > 2.4 and absf(turn_vel) > 1.5 and game:
-		game.drop_accident()
+		game.drop_accident(self)
 	# visuals
 	var tt := 0.0
 	if carried:
@@ -179,10 +224,10 @@ func _physics_process(delta: float) -> void:
 	for w in wheels:
 		w.rotate_object_local(Vector3.UP, -speed * delta / 0.3)
 	beacon_mat.emission_energy_multiplier = 5.0 if fmod(_t, 0.7) < 0.35 else 0.5
-	if game and game.sfx:
+	if game and game.sfx and sounds:
 		var sfx: Sfx = game.sfx
-		sfx.set_loop(sfx.engine, enabled and game.playing(), 0.75 + absf(speed) / MAX_SPEED * 0.9)
-		sfx.set_loop(sfx.hydro, enabled and absf(lift_input) > 0.0 and fork_h > 0.001 and fork_h < FORK_MAX - 0.001 and game.playing(), 1.0 + fork_h * 0.15)
+		sfx.set_loop(sfx.engine, enabled and game.playing(), 0.75 + absf(speed) / (MAX_SPEED * speed_mult) * 0.9)
+		sfx.set_loop(sfx.hydro, enabled and absf(lift_input) > 0.0 and fork_h > 0.001 and fork_h < FORK_MAX + fork_bonus - 0.001 and game.playing(), 1.0 + fork_h * 0.15)
 		if speed < -0.3:
 			_beep_t -= delta
 			if _beep_t <= 0.0:

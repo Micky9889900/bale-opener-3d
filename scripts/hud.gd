@@ -197,10 +197,10 @@ func build(g: Node) -> void:
 	th.default_font_size = 22
 	root.theme = th
 	_build_play()
-	_build_menu()
+	_build_v2()
+	_build_versus()
 	_build_howto()
 	_build_pause()
-	_build_results()
 	flash = ColorRect.new()
 	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	flash.color = Color(1, 0.1, 0.05, 0.0)
@@ -292,7 +292,7 @@ func _build_play() -> void:
 	root.add_child(play_ui)
 	# top bar
 	var tp := Panel.new()
-	tp.add_theme_stylebox_override("panel", _style(Color("1d4fa8")))
+	tp.add_theme_stylebox_override("panel", _style(Color("1d3f86")))
 	play_ui.add_child(tp)
 	_place(tp, Control.PRESET_CENTER_TOP, Vector2(-430, 10), Vector2(190, 72))
 	var t1 := _label(tp, "SHIFT TIME", 15, Color("cfe0ff"))
@@ -302,7 +302,7 @@ func _build_play() -> void:
 	time_lbl.position = Vector2(0, 24)
 	time_lbl.size = Vector2(190, 42)
 	var qp := Panel.new()
-	qp.add_theme_stylebox_override("panel", _style(Color("1d4fa8")))
+	qp.add_theme_stylebox_override("panel", _style(Color("1d3f86")))
 	play_ui.add_child(qp)
 	_place(qp, Control.PRESET_CENTER_TOP, Vector2(-230, 10), Vector2(460, 72))
 	var q1 := _label(qp, "FIBRE QUOTA", 15, Color("cfe0ff"), HORIZONTAL_ALIGNMENT_LEFT)
@@ -322,7 +322,7 @@ func _build_play() -> void:
 	quota_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	qp.add_child(quota_stars)
 	var sp := Panel.new()
-	sp.add_theme_stylebox_override("panel", _style(Color("1d4fa8")))
+	sp.add_theme_stylebox_override("panel", _style(Color("1d3f86")))
 	play_ui.add_child(sp)
 	_place(sp, Control.PRESET_CENTER_TOP, Vector2(240, 10), Vector2(200, 72))
 	shift_lbl = _label(sp, "SHIFT 1", 24)
@@ -382,85 +382,6 @@ func _overlay_bg(parent: Control, alpha := 0.45) -> ColorRect:
 	parent.add_child(bg)
 	return bg
 
-func _build_menu() -> void:
-	menu = Control.new()
-	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(menu)
-	var bg := _overlay_bg(menu, 0.18)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var title := _label(menu, "BALE OPENER 3D", 84, Color.WHITE)
-	_place(title, Control.PRESET_CENTER_TOP, Vector2(-600, 18), Vector2(1200, 100))
-	title.add_theme_constant_override("outline_size", 22)
-	title.add_theme_color_override("font_outline_color", Color("1d3f86"))
-	title.add_theme_constant_override("shadow_offset_y", 6)
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.4))
-	var sub := _label(menu, "MILL SIM  -  STEP 1: BALE OPENING", 28, Color("ffe14a"))
-	_place(sub, Control.PRESET_CENTER_TOP, Vector2(-500, 112), Vector2(1000, 40))
-	var mode := HBoxContainer.new()
-	mode.add_theme_constant_override("separation", 16)
-	mode.alignment = BoxContainer.ALIGNMENT_CENTER
-	menu.add_child(mode)
-	_place(mode, Control.PRESET_CENTER, Vector2(-380, -30), Vector2(760, 70))
-	mode_coop = _button(mode, "CO-OP  (2 PLAYERS)", Color("2f6fd6"), func() -> void: game.set_solo(false), 26, Vector2(360, 66))
-	mode_solo = _button(mode, "SOLO  (1 PLAYER)", Color("2f6fd6"), func() -> void: game.set_solo(true), 26, Vector2(360, 66))
-	var pick := _label(menu, "CHOOSE YOUR SHIFT", 24, Color.WHITE)
-	_place(pick, Control.PRESET_CENTER, Vector2(-300, 50), Vector2(600, 34))
-	level_box = HBoxContainer.new()
-	level_box.add_theme_constant_override("separation", 14)
-	level_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	menu.add_child(level_box)
-	_place(level_box, Control.PRESET_CENTER, Vector2(-560, 92), Vector2(1120, 150))
-	var bottom := HBoxContainer.new()
-	bottom.add_theme_constant_override("separation", 16)
-	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
-	menu.add_child(bottom)
-	_place(bottom, Control.PRESET_CENTER_BOTTOM, Vector2(-400, -86), Vector2(800, 64))
-	_button(bottom, "HOW TO PLAY", Color("f27a12"), func() -> void: show_howto(true), 24, Vector2(260, 60))
-	sound_btn = _button(bottom, "SOUND: ON", Color("5b6b85"), func() -> void: game.toggle_sound(), 24, Vector2(230, 60))
-	var credit := _label(menu, "FrostCore Games", 16, Color(1, 1, 1, 0.8))
-	_place(credit, Control.PRESET_BOTTOM_RIGHT, Vector2(-240, -34), Vector2(220, 24))
-
-func refresh_menu(stars: Array, unlocked: int, solo: bool, sound_on: bool) -> void:
-	for c in level_box.get_children():
-		c.queue_free()
-	var nlev: int = game.LEVELS.size()
-	for i in nlev:
-		var cfg: Dictionary = game.LEVELS[i]
-		var locked := i >= unlocked
-		var col := Color("1d4fa8") if not locked else Color("4a5263")
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(206, 146)
-		b.add_theme_stylebox_override("normal", _style(col))
-		b.add_theme_stylebox_override("hover", _style(col.lightened(0.1)))
-		b.add_theme_stylebox_override("pressed", _style(col.darkened(0.2)))
-		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		b.add_theme_stylebox_override("disabled", _style(col))
-		b.disabled = locked
-		level_box.add_child(b)
-		var n := _label(b, "SHIFT %d" % (i + 1), 28)
-		n.position = Vector2(0, 8)
-		n.size = Vector2(206, 34)
-		var nm := _label(b, String(cfg["name"]) if not locked else "LOCKED", 19, Color("cfe0ff") if not locked else Color(1, 1, 1, 0.6))
-		nm.position = Vector2(0, 42)
-		nm.size = Vector2(206, 26)
-		var gl := _label(b, "%d kg  -  %d slots" % [int(cfg["quota"]), int(cfg["slots"])], 15, Color(1, 1, 1, 0.85))
-		gl.position = Vector2(0, 68)
-		gl.size = Vector2(206, 22)
-		var sr := StarRow.new()
-		sr.star_size = 13.0
-		sr.filled = int(stars[i])
-		sr.position = Vector2(0, 96)
-		sr.size = Vector2(206, 36)
-		sr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(sr)
-		var idx: int = i
-		b.pressed.connect(func() -> void:
-			game.sfx.play("click")
-			game.start_level(idx))
-	mode_coop.add_theme_stylebox_override("normal", _style(Color("33b249") if not solo else Color("2f6fd6")))
-	mode_solo.add_theme_stylebox_override("normal", _style(Color("33b249") if solo else Color("2f6fd6")))
-	sound_btn.text = "SOUND: ON" if sound_on else "SOUND: OFF"
-
 func _build_howto() -> void:
 	howto = Control.new()
 	howto.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -508,63 +429,14 @@ func _build_pause() -> void:
 	_button(v, "RESUME", Color("33b249"), func() -> void: game.resume_game(), 28, Vector2(300, 66))
 	_button(v, "HOW TO PLAY", Color("f27a12"), func() -> void: show_howto(true), 26, Vector2(300, 62))
 	_button(v, "RESTART SHIFT", Color("2f6fd6"), func() -> void: game.restart_level(), 26, Vector2(300, 62))
-	_button(v, "MAIN MENU", Color("5b6b85"), func() -> void: game.goto_menu(), 26, Vector2(300, 62))
-
-func _build_results() -> void:
-	results = Control.new()
-	results.set_anchors_preset(Control.PRESET_FULL_RECT)
-	results.visible = false
-	root.add_child(results)
-	_overlay_bg(results, 0.5)
-	var p := Panel.new()
-	p.add_theme_stylebox_override("panel", _style(Color("173f8a"), 26))
-	results.add_child(p)
-	_place(p, Control.PRESET_CENTER, Vector2(-380, -300), Vector2(760, 600))
-	res_title = _label(p, "SHIFT COMPLETE!", 52, Color("ffe14a"))
-	res_title.position = Vector2(0, 18)
-	res_title.size = Vector2(760, 70)
-	res_stars = StarRow.new()
-	res_stars.star_size = 40.0
-	res_stars.position = Vector2(0, 92)
-	res_stars.size = Vector2(760, 100)
-	res_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(res_stars)
-	res_text = _label(p, "", 24, Color.WHITE)
-	res_text.position = Vector2(40, 200)
-	res_text.size = Vector2(680, 270)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	p.add_child(h)
-	h.position = Vector2(30, 500)
-	h.size = Vector2(700, 70)
-	_button(h, "MENU", Color("5b6b85"), func() -> void: game.goto_menu(), 26, Vector2(200, 66))
-	_button(h, "RETRY", Color("2f6fd6"), func() -> void: game.restart_level(), 26, Vector2(200, 66))
-	res_next = _button(h, "NEXT SHIFT", Color("33b249"), func() -> void: game.next_level(), 26, Vector2(240, 66))
-
-func show_results(passed: bool, stars: int, text: String, has_next: bool) -> void:
-	results.visible = true
-	res_title.text = "SHIFT COMPLETE!" if passed else "QUOTA MISSED"
-	res_title.add_theme_color_override("font_color", Color("ffe14a") if passed else Color("ff8a7a"))
-	res_stars.filled = 0
-	res_stars.queue_redraw()
-	res_text.text = text
-	res_next.visible = passed and has_next
-	for i in stars:
-		var tw := create_tween()
-		tw.tween_interval(0.45 + i * 0.4)
-		tw.tween_callback(func() -> void:
-			res_stars.filled = i + 1
-			res_stars.queue_redraw()
-			game.sfx.play("star", 1.0 + i * 0.12))
+	_button(v, "LEVEL MAP", Color("5b6b85"), func() -> void: game.goto_map(), 26, Vector2(300, 62))
 
 func set_mode(state: String) -> void:
-	menu.visible = state == "menu"
-	play_ui.visible = state == "play" or state == "pause" or state == "results"
-	pause_ui.visible = state == "pause"
-	results.visible = state == "results" and results.visible
-	if state != "results":
-		results.visible = false
+	play_ui.visible = state == "play" or state == "pause"
+	pause_ui.visible = state == "pause" or state == "vpause"
+	vs_ui.visible = state == "versus" or state == "vpause"
+	if state != "play":
+		job.visible = false
 
 func toast(msg: String, dur := 2.8) -> void:
 	toast_lbl.text = msg
@@ -598,7 +470,11 @@ func update_play(delta: float) -> void:
 	if quota_stars.filled != qs:
 		quota_stars.filled = qs
 		quota_stars.queue_redraw()
-	shift_lbl.text = "SHIFT %d" % (game.level + 1)
+	shift_lbl.text = ("BOSS %d" if cfg["boss"] else "SHIFT %d") % game.level
+	if game.special:
+		shift_lbl.text = "DAILY SPECIAL"
+	if cfg["tutorial"]:
+		time_lbl.text = "TRAINING"
 	goal_lbl.text = "Goal: %d kg   %d kg" % [int(cfg["quota"]), int(game.kg)]
 	gauge.value = op.flow
 	gauge.band = Vector2(float(cfg["band"][0]), float(cfg["band"][1]))
@@ -663,4 +539,198 @@ func update_play(delta: float) -> void:
 			li -= 1.0
 	fl.lift_input = clampf(li, -1.0, 1.0)
 	p1_lbl.text = "FORKS %.1f m" % fl.fork_h + ("   CARRYING" if fl.carried else "")
+	_update_v2(delta)
 	p2_lbl.text = "SOLO - YOU DO BOTH JOBS" if game.solo else "PLAYER 2 - OPENER OPERATOR"
+
+# ======================= v2 additions =======================
+var coin_panel: Panel
+var coin_lbl: Label
+var combo_lbl: Label
+var combo_bar: ColorRect
+var event_lbl: Label
+var job_btns: Array[TButton] = []
+var job: MiniJob
+var boost_lbl: Label
+var pointer: Control
+var pointer_target: Control = null
+var _bump := 0.0
+var vs_ui: Control
+var vs_joy1: Joystick
+var vs_joy2: Joystick
+var vs_up1: TButton
+var vs_dn1: TButton
+var vs_up2: TButton
+var vs_dn2: TButton
+var vs_s1: Label
+var vs_s2: Label
+var vs_time: Label
+
+class Pointer extends Control:
+	var t := 0.0
+	func _process(d: float) -> void:
+		t += d
+		queue_redraw()
+	func _draw() -> void:
+		var o := Vector2(0, -abs(sin(t * 5.0)) * 22.0)
+		var pts := PackedVector2Array([Vector2(0, 0), Vector2(-26, -40), Vector2(-10, -40), Vector2(-10, -80), Vector2(10, -80), Vector2(10, -40), Vector2(26, -40)])
+		for i in pts.size():
+			pts[i] += o
+		var sh := pts.duplicate()
+		for i in sh.size():
+			sh[i] += Vector2(4, 5)
+		draw_colored_polygon(sh, Color(0, 0, 0, 0.35))
+		draw_colored_polygon(pts, Color("ffd21a"))
+		var cl := pts.duplicate()
+		cl.append(pts[0])
+		draw_polyline(cl, Color("8a5a00"), 4.0, true)
+
+func _build_v2() -> void:
+	coin_panel = Panel.new()
+	coin_panel.add_theme_stylebox_override("panel", _style(Color("1d3f86")))
+	play_ui.add_child(coin_panel)
+	_place(coin_panel, Control.PRESET_TOP_LEFT, Vector2(14, 12), Vector2(210, 66))
+	var ci := UI.Icon.new("coin", 42)
+	ci.position = Vector2(10, 12)
+	coin_panel.add_child(ci)
+	coin_lbl = _label(coin_panel, "0", 32, Color("ffe14a"), HORIZONTAL_ALIGNMENT_LEFT)
+	coin_lbl.position = Vector2(60, 8)
+	coin_lbl.size = Vector2(150, 50)
+	combo_lbl = _label(play_ui, "", 34, Color("ff8a3d"))
+	_place(combo_lbl, Control.PRESET_TOP_LEFT, Vector2(14, 84), Vector2(210, 44))
+	combo_bar = ColorRect.new()
+	combo_bar.color = Color("ff8a3d")
+	play_ui.add_child(combo_bar)
+	_place(combo_bar, Control.PRESET_TOP_LEFT, Vector2(24, 128), Vector2(190, 8))
+	event_lbl = _label(play_ui, "", 30, Color("ffffff"))
+	_place(event_lbl, Control.PRESET_CENTER_TOP, Vector2(-420, 140), Vector2(840, 46))
+	event_lbl.add_theme_constant_override("outline_size", 10)
+	boost_lbl = _label(play_ui, "", 20, Color("b8f0ff"), HORIZONTAL_ALIGNMENT_LEFT)
+	_place(boost_lbl, Control.PRESET_TOP_LEFT, Vector2(18, 140), Vector2(300, 30))
+	for i in 2:
+		var b := _tb(play_ui, "FIX", "warn", Color("d83a2e"), Control.PRESET_TOP_RIGHT, Vector2(-420, 96 + i * 92), Vector2(320, 80))
+		b.font_size = 18
+		b.pulse = true
+		b.visible = false
+		var idx := i
+		b.pressed.connect(func() -> void: game.on_job_button(idx))
+		job_btns.append(b)
+	job = MiniJob.new()
+	job.sfx = game.sfx
+	play_ui.add_child(job)
+	_place(job, Control.PRESET_BOTTOM_RIGHT, Vector2(-560, -580), Vector2(450, 330))
+	job.visible = false
+	job.finished.connect(func(id: int, ok: bool) -> void: game.on_job_finished(id, ok))
+	pointer = Pointer.new()
+	pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pointer.visible = false
+	root.add_child(pointer)
+
+func point_at(c: Control) -> void:
+	pointer_target = c
+	pointer.visible = c != null
+
+func bump_currency() -> void:
+	_bump = 1.0
+
+func coin_screen_pos() -> Vector2:
+	return coin_panel.get_global_rect().position + Vector2(36, 34)
+
+func _update_v2(delta: float) -> void:
+	_bump = maxf(0.0, _bump - delta * 4.0)
+	coin_lbl.text = UI.fmt(game.shift_coins)
+	coin_panel.pivot_offset = coin_panel.size * 0.5
+	coin_panel.scale = Vector2.ONE * (1.0 + _bump * 0.12)
+	var cm: int = game.combo_mult()
+	if cm > 1:
+		combo_lbl.text = "COMBO x%d" % cm
+		combo_lbl.visible = true
+		combo_bar.visible = true
+		combo_bar.size.x = 190.0 * clampf(game.combo_t / game.COMBO_WINDOW, 0.0, 1.0)
+		combo_lbl.pivot_offset = combo_lbl.size * 0.5
+		combo_lbl.scale = Vector2.ONE * (1.0 + 0.06 * sin(Time.get_ticks_msec() * 0.012))
+	else:
+		combo_lbl.visible = false
+		combo_bar.visible = false
+	event_lbl.text = game.event_text()
+	event_lbl.add_theme_color_override("font_color", Color("ffd21a") if fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.3 else Color("ffffff"))
+	boost_lbl.text = game.boost_text()
+	var jobs: Array = game.job_list()
+	for i in job_btns.size():
+		var b := job_btns[i]
+		if i < jobs.size():
+			var jd: Dictionary = jobs[i]
+			b.visible = true
+			b.text = String(jd["label"])
+			b.color = jd["color"]
+		else:
+			b.visible = false
+	if pointer.visible and pointer_target and is_instance_valid(pointer_target) and pointer_target.is_visible_in_tree():
+		var r := pointer_target.get_global_rect()
+		pointer.position = Vector2(r.get_center().x, r.position.y - 6)
+	elif pointer_target != null and (not is_instance_valid(pointer_target) or not pointer_target.is_visible_in_tree()):
+		pointer.visible = false
+	elif pointer_target != null:
+		pointer.visible = true
+
+func _build_versus() -> void:
+	vs_ui = Control.new()
+	vs_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vs_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vs_ui.visible = false
+	root.add_child(vs_ui)
+	var div := ColorRect.new()
+	div.color = Color("ffffff")
+	vs_ui.add_child(div)
+	_place(div, Control.PRESET_CENTER_TOP, Vector2(-3, 0), Vector2(6, 720))
+	div.anchor_bottom = 1.0
+	div.offset_bottom = 0
+	var tp := Panel.new()
+	tp.add_theme_stylebox_override("panel", _style(Color("1d3f86")))
+	vs_ui.add_child(tp)
+	_place(tp, Control.PRESET_CENTER_TOP, Vector2(-90, 8), Vector2(180, 70))
+	vs_time = _label(tp, "1:30", 40)
+	vs_time.size = Vector2(180, 70)
+	vs_s1 = _label(vs_ui, "P1  0", 40, Color("ffd21a"))
+	_place(vs_s1, Control.PRESET_TOP_LEFT, Vector2(20, 14), Vector2(400, 56))
+	vs_s2 = _label(vs_ui, "0  P2", 40, Color("6fc0ff"))
+	_place(vs_s2, Control.PRESET_TOP_RIGHT, Vector2(-420, 14), Vector2(400, 56))
+	var vp := _tb(vs_ui, "", "pause", Color("1d3f86"), Control.PRESET_CENTER_TOP, Vector2(-34, 86), Vector2(68, 60))
+	vp.pressed.connect(func() -> void: game.pause_game())
+	vs_joy1 = Joystick.new()
+	vs_ui.add_child(vs_joy1)
+	_place(vs_joy1, Control.PRESET_BOTTOM_LEFT, Vector2(30, -220), Vector2(190, 190))
+	vs_up1 = _tb(vs_ui, "UP", "up", Color("d89a12"), Control.PRESET_BOTTOM_LEFT, Vector2(240, -200), Vector2(120, 82))
+	vs_dn1 = _tb(vs_ui, "DOWN", "down", Color("d89a12"), Control.PRESET_BOTTOM_LEFT, Vector2(240, -108), Vector2(120, 82))
+	vs_joy2 = Joystick.new()
+	vs_ui.add_child(vs_joy2)
+	_place(vs_joy2, Control.PRESET_BOTTOM_RIGHT, Vector2(-220, -220), Vector2(190, 190))
+	vs_up2 = _tb(vs_ui, "UP", "up", Color("2f6fd6"), Control.PRESET_BOTTOM_RIGHT, Vector2(-360, -200), Vector2(120, 82))
+	vs_dn2 = _tb(vs_ui, "DOWN", "down", Color("2f6fd6"), Control.PRESET_BOTTOM_RIGHT, Vector2(-360, -108), Vector2(120, 82))
+
+func update_versus(_delta: float) -> void:
+	toast_t -= _delta
+	var tl := maxf(0.0, game.time_left)
+	vs_time.text = "%d:%02d" % [int(tl) / 60, int(tl) % 60]
+	vs_s1.text = "P1  %d" % game.vs_score[0]
+	vs_s2.text = "%d  P2" % game.vs_score[1]
+	var f1: Forklift = game.vs_forks[0]
+	var f2: Forklift = game.vs_forks[1]
+	f1.move_input = vs_joy1.value
+	f2.move_input = vs_joy2.value
+	f1.lift_input = (1.0 if vs_up1.held else 0.0) - (1.0 if vs_dn1.held else 0.0)
+	f2.lift_input = (1.0 if vs_up2.held else 0.0) - (1.0 if vs_dn2.held else 0.0)
+	if not DisplayServer.is_touchscreen_available():
+		var k1 := Vector2(float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W)))
+		if k1 != Vector2.ZERO:
+			f1.move_input = k1.normalized()
+		var k2 := Vector2(float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT)), float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP)))
+		if k2 != Vector2.ZERO:
+			f2.move_input = k2.normalized()
+		if Input.is_key_pressed(KEY_R):
+			f1.lift_input = 1.0
+		if Input.is_key_pressed(KEY_F):
+			f1.lift_input = -1.0
+		if Input.is_key_pressed(KEY_PAGEUP):
+			f2.lift_input = 1.0
+		if Input.is_key_pressed(KEY_PAGEDOWN):
+			f2.lift_input = -1.0

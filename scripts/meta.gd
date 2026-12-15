@@ -1,0 +1,1309 @@
+class_name Meta
+extends CanvasLayer
+## All menu / meta-game screens: home, level map, shop (upgrades, staff, style),
+## daily calendar, lucky spin, missions & achievements, mill pass, ranks, settings,
+## results, offline earnings, bonus offers.
+
+var game: Node
+var save: Save
+var root: Control
+var topbar: Control
+var coin_lbl: Label
+var gem_lbl: Label
+var idle_lbl: Label
+var coin_pill: Control
+var gem_pill: Control
+var home: Control
+var map: Control
+var shop: Control
+var modal: Control
+var toast_lbl: Label
+var toast_t := 0.0
+var play_btn: Button
+var special_btn: Button
+var side_btns: Dictionary = {}
+var map_scroll: ScrollContainer
+var map_inner: Control
+var shop_tab := "upgrades"
+var style_tab := "fork"
+var shop_list: VBoxContainer
+var shop_tabs: Dictionary = {}
+var screen := "home"
+var shown_coins := 0.0
+var shown_gems := 0.0
+var _t := 0.0
+var free_gem_time := -1000.0
+var results_data: Dictionary = {}
+var coop := false
+
+const NAMES := ["CottonQueen", "SpinMaster", "Rui_Fios", "YarnBaron", "LoomLegend", "Ana.Tex", "BlowroomBoss", "Mehmet_K", "FiberFox", "CardingKing", "Sofia_Spin", "DrawFrameDan", "RotorRita", "AirJetAli", "Bobbin_Bea", "NeedleNuno", "WoolWizard", "Priya_Mills", "KnotKai", "TwistTom"]
+
+func build(g: Node) -> void:
+	game = g
+	save = game.save
+	layer = 20
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	var th := Theme.new()
+	th.default_font = load("res://fonts/LilitaOne-Regular.ttf") as Font
+	th.default_font_size = 22
+	root.theme = th
+	UI.click_cb = func() -> void:
+		game.sfx.play("click")
+		game.haptic(10)
+	_build_home()
+	_build_map()
+	_build_shop()
+	_build_topbar()
+	modal = Control.new()
+	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(modal)
+	toast_lbl = UI.label(root, "", 28, Color("fff6c8"), HORIZONTAL_ALIGNMENT_CENTER, 10)
+	UI.place(toast_lbl, Control.PRESET_CENTER_TOP, Vector2(0, 84), Vector2(1000, 44))
+	shown_coins = save.coins()
+	shown_gems = save.gems()
+
+func _process(delta: float) -> void:
+	_t += delta
+	toast_t -= delta
+	toast_lbl.modulate.a = clampf(toast_t / 0.4, 0.0, 1.0)
+	shown_coins = lerpf(shown_coins, float(save.coins()), 1.0 - exp(-delta * 8.0))
+	if absf(shown_coins - save.coins()) < 1.0:
+		shown_coins = save.coins()
+	shown_gems = lerpf(shown_gems, float(save.gems()), 1.0 - exp(-delta * 8.0))
+	if absf(shown_gems - save.gems()) < 1.0:
+		shown_gems = save.gems()
+	if coin_lbl:
+		coin_lbl.text = UI.fmt(shown_coins)
+		gem_lbl.text = UI.fmt(shown_gems)
+		idle_lbl.text = "+%s/min" % UI.fmt(save.idle_rate())
+	if play_btn and home.visible:
+		play_btn.pivot_offset = play_btn.size * 0.5
+		play_btn.scale = Vector2.ONE * (1.0 + 0.035 * sin(_t * 4.0))
+
+func toast(msg: String, dur := 2.4) -> void:
+	toast_lbl.text = msg
+	toast_t = dur
+
+func any_modal() -> bool:
+	return modal.get_child_count() > 0
+
+# =============================================================== top bar
+func _pill(parent: Control, icon: String, col: Color, pos: Vector2, w: float) -> Label:
+	var p := Panel.new()
+	p.add_theme_stylebox_override("panel", UI.style(Color(0.05, 0.1, 0.22, 0.82), 28, 3, Color(1, 1, 1, 0.2), 4))
+	parent.add_child(p)
+	UI.place(p, Control.PRESET_TOP_LEFT, pos, Vector2(w, 54))
+	var ic := UI.Icon.new(icon, 44)
+	ic.position = Vector2(4, 5)
+	p.add_child(ic)
+	var l := UI.label(p, "0", 28, col, HORIZONTAL_ALIGNMENT_LEFT)
+	l.position = Vector2(56, 4)
+	l.size = Vector2(w - 60, 46)
+	p.set_meta("lbl", l)
+	return l
+
+func _build_topbar() -> void:
+	topbar = Control.new()
+	topbar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	topbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(topbar)
+	coin_lbl = _pill(topbar, "coin", Color("ffe14a"), Vector2(16, 12), 210)
+	coin_pill = coin_lbl.get_parent()
+	gem_lbl = _pill(topbar, "gem", Color("9fe0ff"), Vector2(238, 12), 170)
+	gem_pill = gem_lbl.get_parent()
+	idle_lbl = _pill(topbar, "bolt", Color("c8ffb0"), Vector2(420, 12), 200)
+	var gear := UI.button(topbar, "SET", Color("5b6b85"), func() -> void: open_settings(), 20, Vector2(84, 54))
+	UI.place(gear, Control.PRESET_TOP_RIGHT, Vector2(16, 12), Vector2(84, 54))
+
+func coin_target() -> Vector2:
+	return coin_pill.get_global_rect().position + Vector2(28, 27)
+
+func gem_target() -> Vector2:
+	return gem_pill.get_global_rect().position + Vector2(28, 27)
+
+# =============================================================== home
+func _side_button(parent: Control, key: String, text: String, icon: String, col: Color, cb: Callable, pos: Vector2, anchor: int) -> void:
+	var b := UI.icon_button(parent, icon, text, col, cb, 22, Vector2(196, 70))
+	UI.place(b, anchor, pos, Vector2(196, 70))
+	side_btns[key] = b
+
+func _build_home() -> void:
+	home = Control.new()
+	home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(home)
+	var shade := TextureRect.new()
+	var gt := GradientTexture2D.new()
+	var gr := Gradient.new()
+	gr.colors = PackedColorArray([Color(0.02, 0.05, 0.15, 0.55), Color(0.02, 0.05, 0.15, 0.0), Color(0.02, 0.05, 0.15, 0.0), Color(0.02, 0.05, 0.15, 0.5)])
+	gr.offsets = PackedFloat32Array([0.0, 0.3, 0.7, 1.0])
+	gt.gradient = gr
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	shade.texture = gt
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home.add_child(shade)
+	var logo := VBoxContainer.new()
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	logo.add_theme_constant_override("separation", -18)
+	home.add_child(logo)
+	UI.place(logo, Control.PRESET_CENTER_TOP, Vector2(0, 76), Vector2(760, 170))
+	var t1 := UI.label(logo, GameConfig.LOGO_TOP, 112, Color("ffffff"), HORIZONTAL_ALIGNMENT_CENTER, 26)
+	t1.add_theme_color_override("font_outline_color", Color("e0457b"))
+	t1.add_theme_constant_override("shadow_offset_y", 8)
+	t1.add_theme_constant_override("shadow_offset_x", 0)
+	t1.add_theme_color_override("font_shadow_color", Color(0.25, 0.05, 0.2, 0.6))
+	t1.add_theme_constant_override("shadow_outline_size", 26)
+	var t2 := UI.label(logo, GameConfig.LOGO_SUB, 40, Color("ffd21a"), HORIZONTAL_ALIGNMENT_CENTER, 12)
+	t2.add_theme_color_override("font_outline_color", Color("1d3f86"))
+	logo.set_meta("t1", t1)
+	_side_button(home, "daily", "DAILY", "star", Color("f08a24"), func() -> void: open_daily(), Vector2(16, 120), Control.PRESET_TOP_LEFT)
+	_side_button(home, "spin", "SPIN", "coin", Color("d63d8e"), func() -> void: open_spin(), Vector2(16, 202), Control.PRESET_TOP_LEFT)
+	_side_button(home, "missions", "MISSIONS", "star", Color("2f9e6a"), func() -> void: open_missions(), Vector2(16, 284), Control.PRESET_TOP_LEFT)
+	_side_button(home, "pass", "MILL PASS", "gem", Color("7d4cff"), func() -> void: open_pass(), Vector2(16, 366), Control.PRESET_TOP_LEFT)
+	_side_button(home, "shop", "UPGRADES", "bolt", Color("2f6fd6"), func() -> void: open_shop("upgrades"), Vector2(16, 120), Control.PRESET_TOP_RIGHT)
+	_side_button(home, "staff", "STAFF", "coin", Color("1f8fb0"), func() -> void: open_shop("staff"), Vector2(16, 202), Control.PRESET_TOP_RIGHT)
+	_side_button(home, "style", "STYLE", "gem", Color("c0486e"), func() -> void: open_shop("style"), Vector2(16, 284), Control.PRESET_TOP_RIGHT)
+	_side_button(home, "ranks", "RANKS", "star", Color("b8860b"), func() -> void: open_ranks(), Vector2(16, 366), Control.PRESET_TOP_RIGHT)
+	play_btn = UI.button(home, "PLAY", Color("33b249"), func() -> void: game.goto_map(), 50, Vector2(420, 104))
+	UI.place(play_btn, Control.PRESET_CENTER_TOP, Vector2(0, 420), Vector2(420, 104))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	home.add_child(row)
+	UI.place(row, Control.PRESET_CENTER_TOP, Vector2(0, 540), Vector2(700, 64))
+	UI.button(row, "2P VERSUS", Color("8a3fd1"), func() -> void: game.start_versus(), 26, Vector2(250, 64))
+	special_btn = UI.button(row, "DAILY SPECIAL", Color("e0a20e"), func() -> void: open_preshift(int(save.d["unlocked"]), true), 26, Vector2(270, 64))
+
+func refresh_home() -> void:
+	var lv := int(save.d["unlocked"])
+	play_btn.text = "PLAY  SHIFT %d" % lv
+	special_btn.visible = save.special_available()
+	UI.badge(side_btns["daily"], 1 if save.login_available() else 0)
+	UI.badge(side_btns["spin"], 1 if save.free_spin_available() else 0)
+	UI.badge(side_btns["missions"], save.missions_ready() + save.ach_ready())
+	UI.badge(side_btns["pass"], save.pass_ready())
+	var cheap := 0
+	for u in Econ.UPGRADES:
+		var l := save.upg(u["id"])
+		if l < int(u["max"]) and Econ.upgrade_cost(u["id"], l) <= save.coins():
+			cheap += 1
+	UI.badge(side_btns["shop"], cheap)
+
+func show_screen(s: String) -> void:
+	screen = s
+	home.visible = s == "home"
+	map.visible = s == "map"
+	shop.visible = s == "shop"
+	topbar.visible = s in ["home", "map", "shop", "results"]
+	if s == "home":
+		refresh_home()
+		var t1: Label = (home.get_child(1) as Control).get_meta("t1")
+		UI.pop_in(t1)
+	if s == "map":
+		refresh_map()
+	if s == "shop":
+		refresh_shop()
+	game.ads.show_banner(s == "home" or s == "map")
+	game.ads.show_native(s == "shop")
+	game.juice.coin_target = coin_target()
+	game.juice.gem_target = gem_target()
+
+func hide_all() -> void:
+	screen = "none"
+	home.visible = false
+	map.visible = false
+	shop.visible = false
+	topbar.visible = false
+	clear_modal()
+	game.ads.show_banner(false)
+	game.ads.show_native(false)
+
+# =============================================================== modal helpers
+func clear_modal() -> void:
+	for c in modal.get_children():
+		c.queue_free()
+
+func _modal(title: String, sz: Vector2, closable := true, offset := Vector2.ZERO) -> VBoxContainer:
+	clear_modal()
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.05, 0.14, 0.6)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.add_child(bg)
+	var p := UI.panel(modal, Color("1b2c52"))
+	UI.place(p, Control.PRESET_CENTER, offset, sz)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var hdr := UI.label(v, title, 46, Color("ffd21a"), HORIZONTAL_ALIGNMENT_CENTER, 12)
+	hdr.custom_minimum_size = Vector2(0, 56)
+	UI.pop_in(p)
+	if closable:
+		var x := UI.button(modal, "X", Color("d83a2e"), func() -> void: close_modal(), 26, Vector2(58, 58))
+		UI.place(x, Control.PRESET_CENTER, offset + Vector2(sz.x * 0.5 - 18, -sz.y * 0.5 + 18), Vector2(58, 58))
+	return v
+
+func close_modal() -> void:
+	clear_modal()
+	if screen == "home":
+		refresh_home()
+	elif screen == "map":
+		refresh_map()
+
+func reward_popup(r: Dictionary, title := "REWARD!", from := Vector2(640, 360)) -> void:
+	var parts: Array[String] = []
+	if r.has("coins"):
+		parts.append("+%s coins" % UI.fmt(float(r["coins"])))
+		game.juice.burst("coin", from, 12, game.juice._tick)
+	if r.has("gems"):
+		parts.append("+%d gems" % int(r["gems"]))
+		game.juice.burst("gem", from, 8, game.juice._tick)
+	if r.has("boost"):
+		parts.append("+%d speed boost" % int(r["boost"]))
+	if r.has("skin"):
+		parts.append("NEW SKIN: %s" % String(Econ.find_item(Econ.FORK_SKINS, String(r["skin"]))["name"]))
+	game.juice.banner(title, "   ".join(parts), Color("ffd21a"), 1.3)
+	game.sfx.play("cash")
+	game.haptic(40)
+
+# =============================================================== level map
+class MapView extends Control:
+	var meta: Meta
+	var scroll := 0.0
+	var vel := 0.0
+	var dragging := false
+	var press_pos := Vector2.ZERO
+	var moved := 0.0
+	var last_x := 0.0
+	var touch_mode := false
+	var font: Font
+	var t := 0.0
+	const STEP := 150.0
+	func node_pos(i: int) -> Vector2:
+		return Vector2(140.0 + i * STEP - scroll, size.y * 0.5 + sin(i * 0.75) * size.y * 0.27)
+	func max_scroll() -> float:
+		return maxf(0.0, 140.0 + (GameConfig.MAX_LEVEL - 1) * STEP + 160.0 - size.x)
+	func _process(d: float) -> void:
+		t += d
+		if not dragging and absf(vel) > 1.0:
+			scroll = clampf(scroll - vel * d, 0.0, max_scroll())
+			vel *= exp(-d * 4.0)
+		queue_redraw()
+	func focus(level: int) -> void:
+		scroll = clampf(140.0 + (level - 1) * STEP - size.x * 0.5, 0.0, max_scroll())
+	func _press(p: Vector2) -> void:
+		dragging = true
+		press_pos = p
+		last_x = p.x
+		moved = 0.0
+		vel = 0.0
+	func _drag(p: Vector2, rel: Vector2) -> void:
+		if not dragging:
+			return
+		scroll = clampf(scroll - rel.x, 0.0, max_scroll())
+		moved += absf(rel.x) + absf(rel.y)
+		vel = rel.x * 60.0
+	func _release(p: Vector2) -> void:
+		dragging = false
+		if moved < 14.0:
+			for i in GameConfig.MAX_LEVEL:
+				if node_pos(i).distance_to(p) < 56.0:
+					meta.map_tapped(i + 1)
+					return
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventScreenTouch:
+			touch_mode = true
+			var st := e as InputEventScreenTouch
+			if st.index != 0:
+				return
+			if st.pressed:
+				_press(st.position)
+			else:
+				_release(st.position)
+			accept_event()
+		elif e is InputEventScreenDrag:
+			var sd := e as InputEventScreenDrag
+			if sd.index == 0:
+				_drag(sd.position, sd.relative)
+			accept_event()
+		elif e is InputEventMouseButton and not touch_mode:
+			var mb := e as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				if mb.pressed:
+					_press(mb.position)
+				else:
+					_release(mb.position)
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				scroll = clampf(scroll + 60.0, 0.0, max_scroll())
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				scroll = clampf(scroll - 60.0, 0.0, max_scroll())
+		elif e is InputEventMouseMotion and not touch_mode:
+			var mm := e as InputEventMouseMotion
+			if mm.button_mask & MOUSE_BUTTON_MASK_LEFT:
+				_drag(mm.position, mm.relative)
+	func _star(c: Vector2, r: float, on: bool) -> void:
+		var sp := PackedVector2Array()
+		for k in 10:
+			var a := -PI / 2 + k * PI / 5.0
+			var rr := r if k % 2 == 0 else r * 0.45
+			sp.append(c + Vector2(cos(a), sin(a)) * rr)
+		draw_colored_polygon(sp, Color("ffd21a") if on else Color(0.2, 0.22, 0.28, 0.9))
+	func _text(p: Vector2, s: String, fs: int, col: Color, w := 200.0) -> void:
+		draw_string_outline(font, p - Vector2(w * 0.5, 0), s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 8, Color(0.05, 0.08, 0.18))
+		draw_string(font, p - Vector2(w * 0.5, 0), s, HORIZONTAL_ALIGNMENT_CENTER, w, fs, col)
+	func _draw() -> void:
+		var unlocked := int(meta.save.d["unlocked"])
+		var pts := PackedVector2Array()
+		for i in GameConfig.MAX_LEVEL:
+			pts.append(node_pos(i))
+		draw_polyline(pts, Color("5a3d22"), 40.0, true)
+		draw_polyline(pts, Color("f1e2bd"), 30.0, true)
+		var prog := PackedVector2Array()
+		for i in mini(unlocked, GameConfig.MAX_LEVEL):
+			prog.append(node_pos(i))
+		if prog.size() > 1:
+			draw_polyline(prog, Color("8de06a"), 14.0, true)
+		for i in GameConfig.MAX_LEVEL:
+			var lv := i + 1
+			var p := node_pos(i)
+			if p.x < -100 or p.x > size.x + 100:
+				continue
+			var boss := Econ.is_boss(lv)
+			var r := 54.0 if boss else 42.0
+			var col := Color("6b7280")
+			if lv < unlocked or meta.save.stars_of(lv) > 0:
+				col = Color("2fa84f")
+			if lv == unlocked:
+				col = Color("ffb21a")
+				draw_circle(p, r + 12.0 + 5.0 * sin(t * 5.0), Color(1, 0.85, 0.2, 0.35))
+			if boss and lv >= unlocked:
+				col = Color("d83a2e") if lv == unlocked else Color("7a3a3a")
+			draw_circle(p + Vector2(0, 6), r, Color(0, 0, 0, 0.35))
+			draw_circle(p, r, col.darkened(0.25))
+			draw_circle(p, r - 6.0, col)
+			draw_circle(p + Vector2(-r * 0.3, -r * 0.35), r * 0.18, Color(1, 1, 1, 0.35))
+			if lv > unlocked:
+				_text(p + Vector2(0, 12), str(lv), 30, Color(0.85, 0.87, 0.9))
+			else:
+				_text(p + Vector2(0, 14), str(lv), 38, Color.WHITE)
+			if boss:
+				_text(p + Vector2(0, -r - 14), "BOSS", 26, Color("ff6a5a"))
+			var si := Econ.station_unlocked_at(lv)
+			if si >= 0:
+				_text(p + Vector2(0, -r - (40 if boss else 14)), "NEW: " + String(Econ.STATIONS[si]["name"]), 20, Color("7fe8ff"), 240)
+			var sc := meta.save.stars_of(lv)
+			for k in 3:
+				_star(p + Vector2(-26 + k * 26, r + 18), 12.0, k < sc)
+			if lv % 10 == 1:
+				var ch := (lv - 1) / 10 + 1
+				var names := ["THE BALE YARD", "THE CARD ROOM", "SPINNING STARTS", "ROTOR RUSH", "AIR-JET AGE", "TEXTILE TYCOON"]
+				_text(Vector2(p.x + 40, 40), "CHAPTER %d: %s" % [ch, names[(ch - 1) % names.size()]], 28, Color("ffd21a"), 520)
+
+var mapview: MapView
+
+func _build_map() -> void:
+	map = Control.new()
+	map.set_anchors_preset(Control.PRESET_FULL_RECT)
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map.visible = false
+	root.add_child(map)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.08, 0.2, 0.45)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map.add_child(bg)
+	mapview = MapView.new()
+	mapview.meta = self
+	mapview.font = load("res://fonts/LilitaOne-Regular.ttf") as Font
+	mapview.mouse_filter = Control.MOUSE_FILTER_STOP
+	map.add_child(mapview)
+	mapview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mapview.offset_top = 74
+	mapview.offset_bottom = -104
+	var back := UI.button(map, "BACK", Color("5b6b85"), func() -> void: game.goto_menu(), 24, Vector2(130, 54))
+	UI.place(back, Control.PRESET_TOP_RIGHT, Vector2(112, 12), Vector2(130, 54))
+
+func refresh_map() -> void:
+	await get_tree().process_frame
+	mapview.focus(int(save.d["unlocked"]))
+
+func map_tapped(lv: int) -> void:
+	if lv > int(save.d["unlocked"]):
+		toast("Finish shift %d to unlock!" % (lv - 1))
+		game.sfx.play("fail", 1.3, -6.0)
+		return
+	open_preshift(lv)
+
+func open_preshift(lv: int, special := false) -> void:
+	var c := Econ.level_config(lv)
+	var title := ("BOSS SHIFT %d" if c["boss"] else "SHIFT %d") % lv
+	if special:
+		title = "DAILY SPECIAL SHIFT"
+	var v := _modal(title, Vector2(720, 560))
+	var nm := UI.label(v, String(c["name"]) + ("   x3 COINS + 10 GEMS" if special else ""), 32, Color("ffffff"))
+	nm.custom_minimum_size = Vector2(0, 40)
+	var info := "Goal:  %s kg of fibre\nTime:  %s      Bale slots:  %d\nMill stations running:  %d / 7" % [UI.fmt(float(c["quota"])), "Training" if c["tutorial"] else "%d:%02d" % [int(c["time"]) / 60, int(c["time"]) % 60], int(c["slots"]), int(c["stations"])]
+	if c["boss"]:
+		info += "\nBOSS: double chaos events, big rewards!"
+	var si := Econ.station_unlocked_at(lv)
+	if si >= 0:
+		info += "\nNEW STATION: " + String(Econ.STATIONS[si]["name"]) + "!"
+	var il := UI.label(v, info, 24, Color("cfe0ff"))
+	il.custom_minimum_size = Vector2(0, 150)
+	var modes := HBoxContainer.new()
+	modes.alignment = BoxContainer.ALIGNMENT_CENTER
+	modes.add_theme_constant_override("separation", 12)
+	v.add_child(modes)
+	var solo_b: Button
+	var coop_b: Button
+	solo_b = UI.button(modes, "SOLO", Color("2f6fd6") if not coop else Color("4a5568"), func() -> void:
+		coop = false
+		open_preshift(lv, special), 24, Vector2(200, 56))
+	coop_b = UI.button(modes, "2P CO-OP", Color("2f6fd6") if coop else Color("4a5568"), func() -> void:
+		coop = true
+		open_preshift(lv, special), 24, Vector2(200, 56))
+	var boost_row := HBoxContainer.new()
+	boost_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	boost_row.add_theme_constant_override("separation", 12)
+	v.add_child(boost_row)
+	var nb := int(save.d["boosts"])
+	if game.pending_boost:
+		UI.label(boost_row, "SPEED BOOST ACTIVE  +40%", 26, Color("8dffb0"))
+	elif nb > 0:
+		UI.icon_button(boost_row, "bolt", "USE BOOST (%d)" % nb, Color("8a5cff"), func() -> void:
+			save.d["boosts"] = nb - 1
+			game.pending_boost = true
+			open_preshift(lv, special), 22, Vector2(320, 60))
+	else:
+		UI.icon_button(boost_row, "ad", "SPEED BOOST +40%", Color("8a5cff"), func() -> void:
+			_rewarded("boost:%d:%d" % [lv, 1 if special else 0]), 22, Vector2(340, 60))
+	var go := UI.button(v, "START!", Color("33b249"), func() -> void:
+		clear_modal()
+		game.start_level(lv, {"coop": coop, "special": special}), 40, Vector2(300, 80))
+	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	solo_b = solo_b
+	coop_b = coop_b
+
+# =============================================================== shop
+func _build_shop() -> void:
+	shop = Control.new()
+	shop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shop.visible = false
+	root.add_child(shop)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.07, 0.17, 0.82)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shop.add_child(bg)
+	var back := UI.button(shop, "BACK", Color("5b6b85"), func() -> void: game.goto_menu(), 24, Vector2(130, 54))
+	UI.place(back, Control.PRESET_TOP_RIGHT, Vector2(112, 12), Vector2(130, 54))
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 10)
+	shop.add_child(tabs)
+	UI.place(tabs, Control.PRESET_TOP_LEFT, Vector2(24, 80), Vector2(800, 60))
+	for k in [["upgrades", "UPGRADES"], ["staff", "STAFF"], ["style", "STYLE"]]:
+		var key: String = k[0]
+		var b := UI.button(tabs, String(k[1]), Color("2f6fd6"), func() -> void:
+			shop_tab = key
+			refresh_shop(), 24, Vector2(200, 56))
+		shop_tabs[key] = b
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	shop.add_child(sc)
+	UI.place(sc, Control.PRESET_TOP_LEFT, Vector2(24, 150), Vector2(810, 560))
+	shop_list = VBoxContainer.new()
+	shop_list.add_theme_constant_override("separation", 10)
+	shop_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(shop_list)
+	var side := UI.panel(shop, Color("22386a"))
+	UI.place(side, Control.PRESET_TOP_LEFT, Vector2(852, 150), Vector2(404, 300))
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 10)
+	side.add_child(sv)
+	UI.label(sv, "FREE GEMS!", 36, Color("9fe0ff"))
+	UI.label(sv, "Watch a short video\nand get 5 gems", 22, Color("ffffff"))
+	UI.icon_button(sv, "ad", "WATCH  +5", Color("33b249"), func() -> void:
+		if game.ads.now_s() - free_gem_time < 120.0:
+			toast("Next free gems in %d s" % int(120.0 - (game.ads.now_s() - free_gem_time)))
+			return
+		_rewarded("freegems"), 26, Vector2(300, 70))
+
+func open_shop(tab: String) -> void:
+	shop_tab = tab
+	game.show_meta_screen("shop")
+
+func _card(parent: Control, title: String, sub: String, col: Color) -> HBoxContainer:
+	var p := UI.panel(parent, Color("1f335f"), 18)
+	p.custom_minimum_size = Vector2(780, 96)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	p.add_child(h)
+	var sw := ColorRect.new()
+	sw.color = col
+	sw.custom_minimum_size = Vector2(60, 60)
+	h.add_child(sw)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 0)
+	h.add_child(v)
+	UI.label(v, title, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+	UI.label(v, sub, 19, Color("b8c8e8"), HORIZONTAL_ALIGNMENT_LEFT, 4)
+	return h
+
+func refresh_shop() -> void:
+	for k in shop_tabs.keys():
+		var b: Button = shop_tabs[k]
+		b.modulate = Color.WHITE if k == shop_tab else Color(0.6, 0.65, 0.75)
+	for c in shop_list.get_children():
+		c.queue_free()
+	match shop_tab:
+		"upgrades":
+			var ucols := [Color("f8b814"), Color("2f9ee0"), Color("8a5cff"), Color("e8620c"), Color("33b249"), Color("d4322a"), Color("ff6fb5"), Color("ffd21a")]
+			var i := 0
+			for u in Econ.UPGRADES:
+				var id: String = u["id"]
+				var l := save.upg(id)
+				var mx := int(u["max"])
+				var h := _card(shop_list, "%s   Lv %d/%d" % [u["name"], l, mx], String(u["desc"]), ucols[i % ucols.size()])
+				i += 1
+				if l >= mx:
+					UI.label(h, "MAX", 30, Color("8dffb0")).custom_minimum_size = Vector2(190, 60)
+				else:
+					var cost := Econ.upgrade_cost(id, l)
+					var b := UI.icon_button(h, "coin", UI.fmt(cost), Color("33b249"), func() -> void: buy_upgrade(id), 26, Vector2(190, 64))
+					b.disabled = save.coins() < cost
+		"staff":
+			var built := save.stations_built()
+			for w in Econ.WORKERS:
+				var id2: String = w["id"]
+				var l2 := save.worker(id2)
+				var si := Econ.station_index(id2)
+				var locked := si >= 0 and si >= built
+				var sub := String(w["desc"]) + "   +%d coins/min each level" % int(w["value"])
+				if locked:
+					sub = "Station opens at shift %d" % int(Econ.STATIONS[si]["unlock"])
+				var h2 := _card(shop_list, "%s   %s" % [w["name"], ("Lv %d" % l2) if l2 > 0 else "NOT HIRED"], sub, Color("ff7a1a") if l2 > 0 else Color("566070"))
+				if locked:
+					UI.label(h2, "LOCKED", 26, Color("a0a8b8")).custom_minimum_size = Vector2(190, 60)
+				else:
+					var cost2 := Econ.worker_cost(id2, l2)
+					var b2 := UI.icon_button(h2, "coin", ("HIRE " if l2 == 0 else "") + UI.fmt(cost2), Color("33b249"), func() -> void: hire(id2), 24, Vector2(190, 64))
+					b2.disabled = save.coins() < cost2
+		"style":
+			var sub_tabs := HBoxContainer.new()
+			sub_tabs.add_theme_constant_override("separation", 10)
+			shop_list.add_child(sub_tabs)
+			for k in [["fork", "FORKLIFTS"], ["outfit", "OUTFITS"], ["theme", "MILL THEMES"]]:
+				var key: String = k[0]
+				var sb := UI.button(sub_tabs, String(k[1]), Color("c0486e") if key == style_tab else Color("4a5568"), func() -> void:
+					style_tab = key
+					refresh_shop(), 22, Vector2(220, 52))
+				sb = sb
+			var list: Array = Econ.FORK_SKINS
+			if style_tab == "outfit":
+				list = Econ.OUTFITS
+			elif style_tab == "theme":
+				list = Econ.THEMES
+			for it in list:
+				_style_card(style_tab, it)
+
+func _style_card(kind: String, it: Dictionary) -> void:
+	var id: String = it["id"]
+	var col := Color("888888")
+	if it.has("body"):
+		col = Color(String(it["body"]))
+	elif it.has("vest"):
+		col = Color(String(it["vest"]))
+	else:
+		col = [Color("6fb8ff"), Color("ffb070"), Color("2a3d72"), Color("e8f4ff"), Color("ffb3d1")][int(it["sky"])]
+	var cost: Dictionary = it["cost"]
+	var owned := save.owns(kind, id)
+	var sub := "Owned" if owned else ""
+	if not owned:
+		if cost.has("gems"):
+			sub = "%d gems" % int(cost["gems"])
+		elif cost.has("ads"):
+			sub = "Watch %d videos  (%d/%d)" % [int(cost["ads"]), int((save.d["ad_progress"] as Dictionary).get(id, 0)), int(cost["ads"])]
+		elif cost.has("level"):
+			sub = "Reach shift %d" % int(cost["level"])
+	var h := _card(shop_list, String(it["name"]), sub, col)
+	var equipped: bool = String(save.d["equip"][kind]) == id
+	if equipped:
+		UI.label(h, "EQUIPPED", 24, Color("8dffb0")).custom_minimum_size = Vector2(190, 60)
+	elif owned:
+		UI.button(h, "EQUIP", Color("2f6fd6"), func() -> void:
+			save.d["equip"][kind] = id
+			save.save_game()
+			game.on_style_changed()
+			refresh_shop(), 24, Vector2(190, 64))
+	elif cost.has("gems"):
+		var b := UI.icon_button(h, "gem", str(int(cost["gems"])), Color("33b249"), func() -> void:
+			if save.spend(0, int(cost["gems"])):
+				save.give_skin(kind, id)
+				save.d["equip"][kind] = id
+				save.save_game()
+				game.sfx.play("unlock")
+				game.juice.confetti(Vector2(640, 300), 60)
+				game.on_style_changed()
+				refresh_shop(), 24, Vector2(190, 64))
+		b.disabled = save.gems() < int(cost["gems"])
+	elif cost.has("ads"):
+		UI.icon_button(h, "ad", "WATCH", Color("8a5cff"), func() -> void: _rewarded("skin:%s:%s" % [kind, id]), 24, Vector2(190, 64))
+	elif cost.has("level"):
+		if int(save.d["unlocked"]) >= int(cost["level"]):
+			UI.button(h, "CLAIM", Color("33b249"), func() -> void:
+				save.give_skin(kind, id)
+				save.save_game()
+				game.sfx.play("unlock")
+				refresh_shop(), 24, Vector2(190, 64))
+		else:
+			UI.label(h, "LOCKED", 24, Color("a0a8b8")).custom_minimum_size = Vector2(190, 60)
+
+func buy_upgrade(id: String) -> void:
+	var l := save.upg(id)
+	var d := Econ.upgrade_def(id)
+	if l >= int(d["max"]):
+		return
+	var cost := Econ.upgrade_cost(id, l)
+	if not save.spend(cost):
+		toast("Not enough coins - play shifts or watch for free gems!")
+		return
+	save.set_upg(id, l + 1)
+	save.save_game()
+	game.sfx.play("levelup")
+	game.haptic(25)
+	game.juice.pop("LEVEL UP!", Vector2(420, 330), Color("8dffb0"), 54)
+	if (l + 1) % 5 == 0:
+		game.juice.banner("MILESTONE!", "%s level %d - big boost!" % [d["name"], l + 1], Color("ffd21a"), 1.2)
+		game.juice.confetti(Vector2(420, 300), 70)
+	refresh_shop()
+
+func hire(id: String) -> void:
+	var l := save.worker(id)
+	var cost := Econ.worker_cost(id, l)
+	if not save.spend(cost):
+		toast("Not enough coins!")
+		return
+	save.set_worker(id, l + 1)
+	save.save_game()
+	game.sfx.play("cash")
+	game.juice.pop("HIRED!" if l == 0 else "PROMOTED!", Vector2(420, 330), Color("ffd21a"), 54)
+	game.juice.confetti(Vector2(420, 300), 50)
+	refresh_shop()
+
+
+# =============================================================== daily calendar
+func open_daily() -> void:
+	var v := _modal("7-DAY LOGIN BONUS", Vector2(1000, 470))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+	var day := int(save.d["login_day"]) % 7
+	var avail := save.login_available()
+	for i in 7:
+		var r: Dictionary = Econ.LOGIN[i]
+		var col := Color("2a4478")
+		if i < day:
+			col = Color("2f7a4a")
+		elif i == day and avail:
+			col = Color("e09a14")
+		var p := UI.panel(row, col, 18)
+		p.custom_minimum_size = Vector2(124, 230 if i < 6 else 250)
+		var pv := VBoxContainer.new()
+		pv.alignment = BoxContainer.ALIGNMENT_CENTER
+		p.add_child(pv)
+		UI.label(pv, "DAY %d" % (i + 1), 26, Color.WHITE)
+		var ic := UI.Icon.new("coin" if r.has("coins") else "gem", 64)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		pv.add_child(ic)
+		UI.label(pv, UI.fmt(float(r.get("coins", r.get("gems", 0)))), 30, Color("ffe14a"))
+		if r.has("skin"):
+			UI.label(pv, "+ GOLD\nFORKLIFT", 18, Color("ffd21a"))
+		if i < day:
+			UI.label(pv, "CLAIMED", 18, Color("b8ffcc"))
+		if i == day and avail:
+			UI.pop_in(p, 0.1)
+	var b := UI.button(v, "CLAIM!" if avail else "COME BACK TOMORROW", Color("33b249") if avail else Color("4a5568"), func() -> void:
+		if not save.login_available():
+			close_modal()
+			return
+		var r2 := save.claim_login()
+		save.save_game()
+		close_modal()
+		reward_popup(r2, "DAY %d BONUS!" % ((int(save.d["login_day"]) - 1) % 7 + 1)), 32, Vector2(420, 74))
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+# =============================================================== lucky spin
+class SpinWheel extends Control:
+	var angle := 0.0
+	var font: Font
+	var last_seg := -1
+	var sfx: Sfx
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 12.0
+		draw_circle(c + Vector2(0, 8), r + 12, Color(0, 0, 0, 0.35))
+		draw_circle(c, r + 12, Color("ffd21a"))
+		var n := Econ.SPIN.size()
+		for i in n:
+			var a0 := angle + i * TAU / n
+			var a1 := a0 + TAU / n
+			var pts := PackedVector2Array([c])
+			for k in 13:
+				var a := lerpf(a0, a1, k / 12.0)
+				pts.append(c + Vector2(cos(a), sin(a)) * r)
+			draw_colored_polygon(pts, Color(String(Econ.SPIN[i]["col"])))
+			var am := (a0 + a1) * 0.5
+			draw_set_transform(c + Vector2(cos(am), sin(am)) * r * 0.62, am + PI / 2, Vector2.ONE)
+			var lab := String(Econ.SPIN[i]["label"])
+			draw_string_outline(font, Vector2(-70, 10), lab, HORIZONTAL_ALIGNMENT_CENTER, 140, 26, 7, Color(0.1, 0.1, 0.2))
+			draw_string(font, Vector2(-70, 10), lab, HORIZONTAL_ALIGNMENT_CENTER, 140, 26, Color.WHITE)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		for i in 16:
+			var a2 := angle + i * TAU / 16.0
+			draw_circle(c + Vector2(cos(a2), sin(a2)) * (r + 6), 4.0, Color.WHITE)
+		draw_circle(c, 36, Color("ffffff"))
+		draw_circle(c, 28, Color("e8392c"))
+		var tip := c + Vector2(0, -r + 18)
+		draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-22, -44), tip + Vector2(22, -44)]), Color("ffffff"))
+		draw_colored_polygon(PackedVector2Array([tip + Vector2(0, -6), tip + Vector2(-15, -38), tip + Vector2(15, -38)]), Color("e8392c"))
+	func set_angle(a: float) -> void:
+		angle = a
+		var seg := int(floor(fposmod(-PI / 2 - angle, TAU) / (TAU / Econ.SPIN.size())))
+		if seg != last_seg:
+			last_seg = seg
+			if sfx:
+				sfx.play("tick", 1.0, -4.0)
+		queue_redraw()
+
+var wheel: SpinWheel
+var spinning := false
+
+func open_spin() -> void:
+	var v := _modal("LUCKY SPIN", Vector2(640, 640))
+	wheel = SpinWheel.new()
+	wheel.font = load("res://fonts/LilitaOne-Regular.ttf") as Font
+	wheel.sfx = game.sfx
+	wheel.custom_minimum_size = Vector2(420, 420)
+	wheel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(wheel)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	if save.free_spin_available():
+		UI.button(row, "FREE SPIN!", Color("33b249"), func() -> void: do_spin(true), 32, Vector2(300, 76))
+	elif save.ad_spins_left() > 0:
+		UI.icon_button(row, "ad", "SPIN AGAIN (%d left)" % save.ad_spins_left(), Color("8a5cff"), func() -> void: _rewarded("spin"), 26, Vector2(380, 76))
+	else:
+		UI.label(row, "Come back tomorrow for more spins!", 26, Color("cfe0ff"))
+
+func do_spin(free: bool) -> void:
+	if spinning or wheel == null or not is_instance_valid(wheel):
+		return
+	spinning = true
+	save.use_spin(free)
+	save.mission_event("spin", 1)
+	var idx := Econ.spin_pick(randf())
+	var n := Econ.SPIN.size()
+	var target := -PI / 2 - (idx + 0.5) * TAU / n + randf_range(-0.3, 0.3) * TAU / n
+	while target < wheel.angle + TAU * 5.0:
+		target += TAU
+	var tw := wheel.create_tween()
+	tw.tween_method(wheel.set_angle, wheel.angle, target, 3.6).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void:
+		spinning = false
+		var r: Dictionary = Econ.SPIN[idx]
+		var g := {}
+		for k in ["coins", "gems", "boost"]:
+			if r.has(k):
+				g[k] = r[k]
+		save.grant(g)
+		save.save_game()
+		if idx == 7:
+			game.juice.confetti(Vector2(640, 260), 140)
+		reward_popup(g, "JACKPOT!" if idx == 7 else "YOU WON!")
+		open_spin())
+
+# =============================================================== missions + achievements
+func open_missions(tab := "missions") -> void:
+	var v := _modal("MISSIONS" if tab == "missions" else "ACHIEVEMENTS", Vector2(900, 600))
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 12)
+	v.add_child(tabs)
+	var bm := UI.button(tabs, "DAILY MISSIONS", Color("2f9e6a") if tab == "missions" else Color("4a5568"), func() -> void: open_missions("missions"), 22, Vector2(260, 52))
+	UI.badge(bm, save.missions_ready())
+	var ba := UI.button(tabs, "ACHIEVEMENTS", Color("2f9e6a") if tab != "missions" else Color("4a5568"), func() -> void: open_missions("ach"), 22, Vector2(260, 52))
+	UI.badge(ba, save.ach_ready())
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(840, 420)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	sc.add_child(list)
+	if tab == "missions":
+		save.ensure_missions()
+		var ms: Array = save.d["missions"]
+		for i in ms.size():
+			var m: Dictionary = ms[i]
+			var rw: Dictionary = m["reward"]
+			var rtxt := ("+%d coins" % int(rw["coins"])) if rw.has("coins") else ("+%d gems" % int(rw["gems"]))
+			var h := _card(list, String(m["text"]), "%d / %d      Reward: %s" % [int(m["p"]), int(m["n"]), rtxt], Color("2f9e6a") if m["done"] else Color("3a4a6a"))
+			(h.get_parent() as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+			if m["claimed"]:
+				UI.label(h, "DONE", 26, Color("8dffb0")).custom_minimum_size = Vector2(170, 60)
+			elif m["done"]:
+				var mi := i
+				UI.button(h, "CLAIM", Color("33b249"), func() -> void:
+					var mm: Dictionary = save.d["missions"][mi]
+					mm["claimed"] = true
+					save.grant(mm["reward"])
+					save.d["pass_xp"] = int(save.d["pass_xp"]) + 40
+					save.save_game()
+					reward_popup(mm["reward"], "MISSION COMPLETE!")
+					open_missions("missions"), 24, Vector2(170, 60))
+			else:
+				var pb := ProgressBar.new()
+				pb.custom_minimum_size = Vector2(170, 26)
+				pb.max_value = float(m["n"])
+				pb.value = float(m["p"])
+				pb.show_percentage = false
+				h.add_child(pb)
+		UI.label(list, "New missions every day!  Each mission also gives +40 Mill Pass XP.", 20, Color("b8c8e8"))
+	else:
+		for a in Econ.ACHIEVEMENTS:
+			var id: String = a["id"]
+			var claimed := int((save.d["ach"] as Dictionary).get(id, 0))
+			var tier := mini(claimed, 2)
+			var goal := float(a["steps"][tier])
+			var val := save.ach_value(id)
+			var h2 := _card(list, "%s  %s" % [a["name"], ["I", "II", "III"][tier]], "%s / %s      Reward: %d gems" % [UI.fmt(minf(val, goal)), UI.fmt(goal), int(a["gems"][tier])], [Color("cd7f32"), Color("c0c0c0"), Color("ffd700")][tier])
+			(h2.get_parent() as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+			if claimed >= 3:
+				UI.label(h2, "COMPLETE", 24, Color("8dffb0")).custom_minimum_size = Vector2(170, 60)
+			elif val >= goal:
+				UI.button(h2, "CLAIM", Color("33b249"), func() -> void:
+					var g := save.claim_ach(id)
+					save.save_game()
+					reward_popup({"gems": g}, "ACHIEVEMENT!")
+					open_missions("ach"), 24, Vector2(170, 60))
+			else:
+				var pb2 := ProgressBar.new()
+				pb2.custom_minimum_size = Vector2(170, 26)
+				pb2.max_value = goal
+				pb2.value = val
+				pb2.show_percentage = false
+				h2.add_child(pb2)
+
+# =============================================================== mill pass
+func open_pass() -> void:
+	var v := _modal("MILL PASS  -  FREE REWARD TRACK", Vector2(1100, 560))
+	var tier := save.pass_tier()
+	UI.label(v, "Tier %d   (%d%% to next)   Earn XP by finishing shifts, stars and missions" % [tier, int(save.pass_progress() * 100.0)], 22, Color("cfe0ff"))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(1040, 380)
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	sc.add_child(row)
+	for i in 30:
+		var r := Econ.pass_reward(i)
+		var reached := i < tier
+		var p := UI.panel(row, Color("2f7a4a") if reached else Color("2a3a5e"), 16)
+		p.mouse_filter = Control.MOUSE_FILTER_PASS
+		p.custom_minimum_size = Vector2(150, 360)
+		var pv := VBoxContainer.new()
+		pv.alignment = BoxContainer.ALIGNMENT_CENTER
+		pv.add_theme_constant_override("separation", 6)
+		p.add_child(pv)
+		UI.label(pv, "TIER %d" % (i + 1), 24, Color.WHITE)
+		var ic := UI.Icon.new("gem" if r.has("gems") else "coin", 56)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		pv.add_child(ic)
+		UI.label(pv, UI.fmt(float(r.get("coins", r.get("gems", 0)))), 28, Color("ffe14a"))
+		var ti := i
+		if (save.d["pass_claimed"] as Array).has(i):
+			UI.label(pv, "CLAIMED", 20, Color("b8ffcc"))
+		elif reached:
+			UI.button(pv, "CLAIM", Color("33b249"), func() -> void:
+				(save.d["pass_claimed"] as Array).append(ti)
+				var rr := Econ.pass_reward(ti)
+				var g := {}
+				for k in ["coins", "gems"]:
+					if rr.has(k):
+						g[k] = rr[k]
+				save.grant(g)
+				save.save_game()
+				reward_popup(g, "TIER %d!" % (ti + 1))
+				open_pass(), 22, Vector2(130, 52))
+		else:
+			var lk := UI.Icon.new("lock", 40)
+			lk.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			pv.add_child(lk)
+		if r.has("ad_bonus"):
+			var ab: Dictionary = r["ad_bonus"]
+			UI.label(pv, "BONUS +%d gems" % int(ab["gems"]), 18, Color("d0b8ff"))
+			if (save.d["pass_ad_claimed"] as Array).has(i):
+				UI.label(pv, "GOT IT", 18, Color("b8ffcc"))
+			elif reached:
+				UI.icon_button(pv, "ad", "GET", Color("8a5cff"), func() -> void: _rewarded("pass:%d" % ti), 20, Vector2(130, 50))
+
+# =============================================================== ranks
+func open_ranks(tab := "weekly") -> void:
+	var v := _modal("LEADERBOARD", Vector2(900, 620))
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 12)
+	v.add_child(tabs)
+	UI.button(tabs, "THIS WEEK", Color("b8860b") if tab == "weekly" else Color("4a5568"), func() -> void: open_ranks("weekly"), 22, Vector2(220, 52))
+	UI.button(tabs, "MY BESTS", Color("b8860b") if tab != "weekly" else Color("4a5568"), func() -> void: open_ranks("bests"), 22, Vector2(220, 52))
+	UI.icon_button(tabs, "star", "PLAY GAMES", Color("2f9e6a"), func() -> void:
+		if PlayGames.available():
+			PlayGames.submit_score(save.total_score())
+			PlayGames.show_leaderboard()
+		else:
+			toast("Google Play Games leaderboards are coming soon!"), 22, Vector2(250, 52))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(840, 440)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	sc.add_child(list)
+	if tab == "weekly":
+		var rows := leaderboard_rows()
+		for i in rows.size():
+			var r: Dictionary = rows[i]
+			var me: bool = r["me"]
+			var p := UI.panel(list, Color("e09a14") if me else Color("22386a"), 14)
+			p.mouse_filter = Control.MOUSE_FILTER_PASS
+			var h := HBoxContainer.new()
+			p.add_child(h)
+			var rk := UI.label(h, "#%d" % (i + 1), 28, [Color("ffd700"), Color("e0e0e0"), Color("e0a060")][i] if i < 3 else Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+			rk.custom_minimum_size = Vector2(90, 40)
+			var nm := UI.label(h, String(r["name"]), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			UI.label(h, UI.fmt(float(r["score"])) + " kg", 26, Color("ffe14a"), HORIZONTAL_ALIGNMENT_RIGHT)
+	else:
+		var best_lv := 0
+		var best_kg := 0.0
+		for i in (save.d["best"] as Array).size():
+			if float(save.d["best"][i]) > best_kg:
+				best_kg = float(save.d["best"][i])
+				best_lv = i + 1
+		var lines := [
+			["Total fibre score", UI.fmt(save.total_score()) + " kg"],
+			["Best single shift", "%s kg (shift %d)" % [UI.fmt(best_kg), best_lv]],
+			["Stars collected", "%d / %d" % [save.total_stars(), GameConfig.MAX_LEVEL * 3]],
+			["Highest combo", "x%d" % int(save.stat("combo_max"))],
+			["Bales placed", UI.fmt(save.stat("bales"))],
+			["Yarn bobbins shipped", UI.fmt(save.stat("bobbins"))],
+			["Versus best (bales)", str(int(save.stat("versus_best")))],
+			["Versus games won", str(int(save.d["versus_wins"]))],
+		]
+		for ln in lines:
+			var p2 := UI.panel(list, Color("22386a"), 14)
+			p2.mouse_filter = Control.MOUSE_FILTER_PASS
+			var h2 := HBoxContainer.new()
+			p2.add_child(h2)
+			var a := UI.label(h2, String(ln[0]), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+			a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			UI.label(h2, String(ln[1]), 26, Color("ffe14a"), HORIZONTAL_ALIGNMENT_RIGHT)
+
+func leaderboard_rows() -> Array:
+	var me := save.total_score()
+	var week := Save.today() / 7
+	var rng := RandomNumberGenerator.new()
+	rng.seed = week * 92821 + 7
+	var base := maxf(2500.0, float(me))
+	var rows: Array = []
+	var names := NAMES.duplicate()
+	for i in 14:
+		var k := rng.randi_range(0, names.size() - 1)
+		var nm: String = names[k]
+		names.remove_at(k)
+		var f := rng.randf_range(0.25, 2.1)
+		if i < 2:
+			f = rng.randf_range(1.6, 2.6)
+		rows.append({"name": nm, "score": int(base * f + rng.randi_range(0, 400)), "me": false})
+	rows.append({"name": "YOU", "score": me, "me": true})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]))
+	return rows
+
+# =============================================================== settings
+func open_settings() -> void:
+	var v := _modal("SETTINGS", Vector2(560, 560))
+	for k in [["sound", "SOUND"], ["music", "MUSIC"], ["haptics", "VIBRATION"]]:
+		var key: String = k[0]
+		var on: bool = save.d[key]
+		UI.button(v, "%s:  %s" % [k[1], "ON" if on else "OFF"], Color("33b249") if on else Color("5b6b85"), func() -> void:
+			save.d[key] = not bool(save.d[key])
+			save.save_game()
+			game.apply_settings()
+			open_settings(), 26, Vector2(400, 62)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if game.ads.privacy_options_required():
+		UI.button(v, "PRIVACY OPTIONS", Color("2f6fd6"), func() -> void: game.ads.show_privacy_options(), 24, Vector2(400, 60)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UI.button(v, "REPLAY TUTORIAL", Color("f27a12"), func() -> void:
+		clear_modal()
+		game.start_level(1, {}), 24, Vector2(400, 60)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UI.label(v, "%s  v%s\n%s" % [GameConfig.GAME_NAME, GameConfig.VERSION, GameConfig.STUDIO], 20, Color("9fb0d0"))
+
+
+# =============================================================== offline earnings
+var offline_amount := 0
+
+func show_offline(amount: int, minutes: int) -> void:
+	offline_amount = amount
+	var v := _modal("WELCOME BACK!", Vector2(680, 460), false)
+	UI.label(v, "Your staff kept the mill running\nfor %s while you were away" % ("%dh %02dm" % [minutes / 60, minutes % 60]), 26, Color("cfe0ff"))
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
+	h.add_child(UI.Icon.new("coin", 72))
+	UI.label(h, UI.fmt(amount), 64, Color("ffe14a"))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	UI.button(row, "COLLECT", Color("4a6aa8"), func() -> void:
+		_collect_offline(1), 28, Vector2(220, 72))
+	UI.icon_button(row, "ad", "COLLECT x2", Color("33b249"), func() -> void: _rewarded("offline2x"), 28, Vector2(300, 72))
+
+func _collect_offline(mult: int) -> void:
+	var amt := offline_amount * mult
+	offline_amount = 0
+	save.add_coins(amt)
+	save.save_game()
+	clear_modal()
+	reward_popup({"coins": amt}, "OFFLINE EARNINGS x%d" % mult if mult > 1 else "OFFLINE EARNINGS")
+
+# =============================================================== results
+var res_coins_lbl: Label
+var res_doubled := false
+
+func show_results(r: Dictionary) -> void:
+	results_data = r
+	res_doubled = false
+	clear_modal()
+	topbar.visible = true
+	game.juice.coin_target = coin_target()
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.05, 0.14, 0.55)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.add_child(bg)
+	var p := UI.panel(modal, Color("1b2c52"))
+	UI.place(p, Control.PRESET_TOP_LEFT, Vector2(70, 78), Vector2(760, 556))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var passed: bool = r["passed"]
+	var t := UI.label(v, ("BOSS DEFEATED!" if r["boss"] else "SHIFT COMPLETE!") if passed else "QUOTA MISSED", 54, Color("ffd21a") if passed else Color("ff8a7a"), HORIZONTAL_ALIGNMENT_CENTER, 14)
+	t.custom_minimum_size = Vector2(0, 64)
+	var stars := HBoxContainer.new()
+	stars.alignment = BoxContainer.ALIGNMENT_CENTER
+	stars.add_theme_constant_override("separation", 18)
+	v.add_child(stars)
+	var st_icons: Array[Control] = []
+	for i in 3:
+		var s := UI.Icon.new("star", 86)
+		s.modulate = Color(0.25, 0.28, 0.36)
+		stars.add_child(s)
+		st_icons.append(s)
+	var n: int = r["stars"]
+	for i in n:
+		var ic: Control = st_icons[i]
+		var tw := ic.create_tween()
+		tw.tween_interval(0.4 + i * 0.35)
+		tw.tween_callback(func() -> void:
+			ic.modulate = Color.WHITE
+			ic.pivot_offset = ic.size * 0.5
+			ic.scale = Vector2(1.8, 1.8)
+			var t2 := ic.create_tween()
+			t2.tween_property(ic, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			game.sfx.play("star", 1.0 + i * 0.12)
+			game.haptic(30)
+			game.juice.confetti(ic.get_global_rect().get_center(), 25))
+	var stats := "Fibre:  %s / %s kg  (%d%%)%s\nBales placed:  %d     Best combo:  x%d\nYarn bobbins shipped:  %d     Safety incidents:  %d" % [UI.fmt(float(r["kg"])), UI.fmt(float(r["quota"])), int(float(r["kg"]) / maxf(float(r["quota"]), 1.0) * 100.0), "   NEW BEST!" if r.get("new_best", false) else "", int(r["bales"]), int(r["combo"]), int(r["bobbins"]), int(r["safety"])]
+	UI.label(v, stats, 24, Color("cfe0ff"))
+	var ch := HBoxContainer.new()
+	ch.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(ch)
+	ch.add_child(UI.Icon.new("coin", 64))
+	res_coins_lbl = UI.label(ch, "+0", 58, Color("ffe14a"))
+	var coins: int = r["coins"]
+	var lbl := res_coins_lbl
+	var tw3 := lbl.create_tween()
+	tw3.tween_method(func(x: float) -> void:
+		if is_instance_valid(lbl) and not res_doubled:
+			lbl.text = "+" + UI.fmt(x), 0.0, float(coins), 1.1).set_delay(0.3)
+	if r.get("gems", 0) > 0:
+		UI.label(v, "+%d gems" % int(r["gems"]), 28, Color("9fe0ff"))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	if coins > 0:
+		var x2 := UI.icon_button(row, "ad", "x2 COINS", Color("8a5cff"), func() -> void:
+			if not res_doubled:
+				_rewarded("x2coins"), 28, Vector2(250, 72))
+		x2.name = "X2"
+	if passed and int(r["level"]) < GameConfig.MAX_LEVEL and not r.get("special", false):
+		UI.button(row, "NEXT SHIFT", Color("33b249"), func() -> void: game.after_results("next"), 30, Vector2(260, 72))
+	else:
+		UI.button(row, "RETRY", Color("33b249"), func() -> void: game.after_results("retry"), 30, Vector2(220, 72))
+	var row2 := HBoxContainer.new()
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	row2.add_theme_constant_override("separation", 12)
+	v.add_child(row2)
+	UI.button(row2, "MAP", Color("5b6b85"), func() -> void: game.after_results("map"), 24, Vector2(160, 58))
+	if passed:
+		UI.button(row2, "RETRY", Color("2f6fd6"), func() -> void: game.after_results("retry"), 24, Vector2(160, 58))
+	UI.button(row2, "UPGRADES", Color("f27a12"), func() -> void: game.after_results("shop"), 24, Vector2(200, 58))
+	UI.pop_in(p)
+	game.ads.show_native(true)
+	if passed:
+		game.juice.confetti(Vector2(450, 120), 120)
+
+func _double_results() -> void:
+	if res_doubled:
+		return
+	res_doubled = true
+	var c: int = results_data["coins"]
+	save.add_coins(c)
+	save.save_game()
+	if res_coins_lbl and is_instance_valid(res_coins_lbl):
+		res_coins_lbl.text = "+" + UI.fmt(c * 2) + "  (x2!)"
+		game.juice.burst("coin", res_coins_lbl.get_global_rect().get_center(), 14, game.juice._tick)
+	var b := modal.find_child("X2", true, false) as Button
+	if b:
+		b.disabled = true
+
+# =============================================================== revive
+func show_revive() -> void:
+	var v := _modal("SO CLOSE!", Vector2(640, 400), false)
+	UI.label(v, "You reached %d%% of the quota.\nWatch a video for +30 SECONDS?" % int(game.kg / maxf(float(game.cfg["quota"]), 1.0) * 100.0), 28, Color("cfe0ff"))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	UI.button(row, "NO THANKS", Color("5b6b85"), func() -> void:
+		clear_modal()
+		game.revive_result(false), 24, Vector2(220, 70))
+	UI.icon_button(row, "ad", "+30 SECONDS", Color("33b249"), func() -> void: _rewarded("revive"), 28, Vector2(300, 74))
+
+# =============================================================== rewarded interstitial bonus offer
+var offer_t := 0.0
+var offer_lbl: Label
+var offer_active := false
+
+func show_bonus_offer(then: Callable) -> void:
+	var v := _modal("BONUS REWARD!", Vector2(640, 420), false)
+	UI.label(v, "Watch a short ad and get\n+15 GEMS  +  500 COINS", 30, Color("ffffff"))
+	offer_lbl = UI.label(v, "Ad starts in 5...", 34, Color("ffd21a"))
+	var nt := UI.button(v, "NO THANKS", Color("5b6b85"), func() -> void:
+		offer_active = false
+		clear_modal()
+		then.call(), 24, Vector2(240, 64))
+	nt.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	offer_active = true
+	for i in 5:
+		await get_tree().create_timer(1.0).timeout
+		if not offer_active:
+			return
+		if offer_lbl and is_instance_valid(offer_lbl):
+			offer_lbl.text = "Ad starts in %d..." % (4 - i)
+	if not offer_active:
+		return
+	offer_active = false
+	clear_modal()
+	_pending_after_offer = then
+	game.ads.show_bonus_offer("bonus")
+
+var _pending_after_offer := Callable()
+
+# =============================================================== rewarded dispatch
+func _rewarded(tag: String) -> void:
+	if not game.ads.rewarded_ready():
+		toast("No video available right now - try again soon")
+		return
+	game.ads.show_rewarded(tag)
+
+func on_reward(tag: String) -> void:
+	save.add_stat("ads", 1)
+	game.ads.note_rewarded_shown()
+	var parts := tag.split(":")
+	match parts[0]:
+		"x2coins":
+			_double_results()
+		"offline2x":
+			_collect_offline(2)
+		"spin":
+			do_spin(false)
+		"freegems":
+			free_gem_time = game.ads.now_s()
+			save.add_gems(5)
+			save.save_game()
+			reward_popup({"gems": 5}, "FREE GEMS!")
+		"boost":
+			game.pending_boost = true
+			open_preshift(int(parts[1]), parts[2] == "1")
+		"revive":
+			clear_modal()
+			game.revive_result(true)
+		"skin":
+			var kind := parts[1]
+			var id := parts[2]
+			var ap: Dictionary = save.d["ad_progress"]
+			ap[id] = int(ap.get(id, 0)) + 1
+			var list: Array = Econ.FORK_SKINS if kind == "fork" else (Econ.OUTFITS if kind == "outfit" else Econ.THEMES)
+			var it := Econ.find_item(list, id)
+			if int(ap[id]) >= int(it["cost"].get("ads", 1)):
+				save.give_skin(kind, id)
+				save.d["equip"][kind] = id
+				game.sfx.play("unlock")
+				game.juice.confetti(Vector2(640, 300), 70)
+				game.on_style_changed()
+				toast("Unlocked %s!" % String(it["name"]))
+			save.save_game()
+			refresh_shop()
+		"pass":
+			var ti := int(parts[1])
+			(save.d["pass_ad_claimed"] as Array).append(ti)
+			var ab: Dictionary = Econ.pass_reward(ti)["ad_bonus"]
+			save.grant(ab)
+			save.save_game()
+			reward_popup(ab, "BONUS!")
+			open_pass()
+		"bonus":
+			save.grant({"gems": 15, "coins": 500})
+			save.save_game()
+			reward_popup({"gems": 15, "coins": 500}, "BONUS REWARD!")
+			if _pending_after_offer.is_valid():
+				var c := _pending_after_offer
+				_pending_after_offer = Callable()
+				c.call()
+		"ingame_boost":
+			game.apply_ingame_boost()
+
+func on_reward_failed(tag: String) -> void:
+	if tag == "revive":
+		clear_modal()
+		game.revive_result(false)
+		return
+	if tag == "bonus" and _pending_after_offer.is_valid():
+		var c := _pending_after_offer
+		_pending_after_offer = Callable()
+		c.call()
+		return
+	toast("Video not finished - no reward this time")
+

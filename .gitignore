@@ -7,3 +7,8 @@ keystore*
 *.aab
 *.idsig
 export_credentials.cfg
+
+android/
+addons/admob/downloads/
+addons/admob/ios/
+*.log

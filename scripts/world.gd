@@ -17,8 +17,17 @@ var lamps: Array[OmniLight3D] = []
 var operator_arm: Node3D
 var clouds: Array[Node3D] = []
 var _t := 0.0
+var theme := 0
+var vest_col := Color("ff7a1a")
+var hat_col := Color("ffd21a")
+var truck_upg := 0
+var truck_cap := 6
 
-func build(sky: int) -> void:
+func build(sky: int, outfit: Dictionary = {}) -> void:
+	theme = sky
+	if outfit.has("vest"):
+		vest_col = Color(String(outfit["vest"]))
+		hat_col = Color(String(outfit["hat"]))
 	_environment(sky)
 	_island()
 	_decor()
@@ -30,6 +39,7 @@ func build(sky: int) -> void:
 	_lamps(sky)
 	_clouds()
 	_walls()
+	_weather()
 
 func _environment(sky: int) -> void:
 	var we := WorldEnvironment.new()
@@ -77,6 +87,24 @@ func _environment(sky: int) -> void:
 		sun.rotation = Vector3(deg_to_rad(-30.0), deg_to_rad(-60.0), 0)
 		env.ambient_light_energy = 0.48
 		env.ambient_light_color = Color("d8c8bc")
+	elif sky == 3:
+		sm.sky_top_color = Color("6fa8e8")
+		sm.sky_horizon_color = Color("eef7ff")
+		sm.ground_horizon_color = Color("e4eef8")
+		sm.ground_bottom_color = Color("b8c8da")
+		sun.light_color = Color("f4f8ff")
+		sun.light_energy = 1.05
+		env.ambient_light_energy = 0.6
+		env.ambient_light_color = Color("d4e0f0")
+	elif sky == 4:
+		sm.sky_top_color = Color("5a9be8")
+		sm.sky_horizon_color = Color("ffd6e8")
+		sm.ground_horizon_color = Color("f0c8d8")
+		sm.ground_bottom_color = Color("7aa860")
+		sun.light_color = Color("fff0f0")
+		sun.light_energy = 1.12
+		env.ambient_light_energy = 0.52
+		env.ambient_light_color = Color("e0ccd8")
 	else:
 		sm.sky_top_color = Color("0c1636")
 		sm.sky_horizon_color = Color("2a3d72")
@@ -95,21 +123,25 @@ func _environment(sky: int) -> void:
 func _island() -> void:
 	var concrete := U.tex_mat("concrete", Color(1, 1, 1), U.noise_tex("concrete", 0.04, Color("6f757d"), Color("878d95"), 4), 0.35, 0.92)
 	var grass := U.tex_mat("grass", Color(1, 1, 1), U.noise_tex("grass", 0.06, Color("4f9d39"), Color("79c34f"), 3), 0.5, 1.0)
+	if theme == 3:
+		grass = U.tex_mat("snow", Color(1, 1, 1), U.noise_tex("snow", 0.06, Color("dfe8f2"), Color("ffffff"), 3), 0.6, 1.0)
 	var dirt := U.tex_mat("dirt", Color(1, 1, 1), U.noise_tex("dirt", 0.08, Color("6b4428"), Color("9a6a43"), 3), 0.6, 1.0)
 	var rock := U.tex_mat("rock", Color(1, 1, 1), U.noise_tex("rock", 0.05, Color("5a4a3e"), Color("7f6b5a"), 4, true), 0.5, 1.0)
-	U.add_box(self, Vector3(26.4, 0.5, 17.4), Vector3(0, -0.25, 0), concrete, 0.12)
-	U.add_box(self, Vector3(29.6, 0.6, 20.6), Vector3(0, -0.33, 0), grass, 0.28)
-	U.add_box(self, Vector3(29.3, 2.3, 20.3), Vector3(0, -1.75, 0), dirt, 0.35)
-	U.add_box(self, Vector3(29.4, 0.12, 20.4), Vector3(0, -1.2, 0), U.mat(Color("7d5434"), 1.0), 0.06)
-	U.add_box(self, Vector3(26.0, 1.8, 17.0), Vector3(0, -3.6, 0), rock, 0.6)
-	U.add_box(self, Vector3(19.0, 1.5, 11.0), Vector3(0.5, -4.9, 0.3), rock, 0.6)
-	U.add_box(self, Vector3(9.0, 1.4, 5.0), Vector3(1.5, -6.0, 0.6), rock, 0.6)
+	U.add_box(self, Vector3(44.4, 0.5, 17.4), Vector3(9, -0.25, 0), concrete, 0.12)
+	U.add_box(self, Vector3(47.6, 0.6, 20.6), Vector3(9, -0.33, 0), grass, 0.28)
+	U.add_box(self, Vector3(47.3, 2.3, 20.3), Vector3(9, -1.75, 0), dirt, 0.35)
+	U.add_box(self, Vector3(47.4, 0.12, 20.4), Vector3(9, -1.2, 0), U.mat(Color("7d5434"), 1.0), 0.06)
+	U.add_box(self, Vector3(44.0, 1.8, 17.0), Vector3(9, -3.6, 0), rock, 0.6)
+	U.add_box(self, Vector3(33.0, 1.5, 11.0), Vector3(9.5, -4.9, 0.3), rock, 0.6)
+	U.add_box(self, Vector3(15.0, 1.4, 5.0), Vector3(9.5, -6.0, 0.6), rock, 0.6)
+	# divider between bale yard and the spinning hall
+	U.flat(self, Vector2(0.14, 17.0), Vector3(13.6, 0.012, 0), U.mat(Color("f6c21c"), 0.5, 0.0, 0.25))
 
 func _rand_ring_point(rng: RandomNumberGenerator) -> Vector3:
 	while true:
-		var x := rng.randf_range(-14.6, 14.6)
+		var x := rng.randf_range(-14.6, 32.6)
 		var z := rng.randf_range(-10.1, 10.1)
-		if absf(x) > 13.35 or absf(z) > 8.85:
+		if x < -13.35 or x > 31.35 or absf(z) > 8.85:
 			return Vector3(x, 0.0, z)
 	return Vector3.ZERO
 
@@ -120,13 +152,16 @@ func _decor() -> void:
 	tuft_mm.transform_format = MultiMesh.TRANSFORM_3D
 	tuft_mm.use_colors = true
 	tuft_mm.mesh = U.sphere_mesh(0.16, 8)
-	tuft_mm.instance_count = 260
-	for i in 260:
+	tuft_mm.instance_count = 380
+	for i in 380:
 		var p := _rand_ring_point(rng)
 		var s := rng.randf_range(0.7, 1.6)
 		var t := Transform3D(Basis().scaled(Vector3(s, s * 0.7, s)), p + Vector3(0, 0.0, 0))
 		tuft_mm.set_instance_transform(i, t)
-		tuft_mm.set_instance_color(i, Color("3f8f2f").lerp(Color("8fd45a"), rng.randf()))
+		if theme == 3:
+			tuft_mm.set_instance_color(i, Color("e8f0f8").lerp(Color("ffffff"), rng.randf()))
+		else:
+			tuft_mm.set_instance_color(i, Color("3f8f2f").lerp(Color("8fd45a"), rng.randf()))
 	var tm := StandardMaterial3D.new()
 	tm.vertex_color_use_as_albedo = true
 	tm.roughness = 1.0
@@ -138,9 +173,9 @@ func _decor() -> void:
 	fl_mm.transform_format = MultiMesh.TRANSFORM_3D
 	fl_mm.use_colors = true
 	fl_mm.mesh = U.sphere_mesh(0.07, 6)
-	fl_mm.instance_count = 180
+	fl_mm.instance_count = 260
 	var fcols := [Color("ffffff"), Color("ffe14a"), Color("ff7fb5"), Color("b48cff"), Color("ff6a4a")]
-	for i in 180:
+	for i in 260:
 		var p := _rand_ring_point(rng)
 		fl_mm.set_instance_transform(i, Transform3D(Basis(), p + Vector3(0, 0.1, 0)))
 		fl_mm.set_instance_color(i, fcols[rng.randi() % fcols.size()])
@@ -156,8 +191,17 @@ func _decor() -> void:
 	var g1 := U.mat(Color("2f8a3a"), 0.85)
 	var g2 := U.mat(Color("3fa64a"), 0.85)
 	var g3 := U.mat(Color("68c24f"), 0.85)
+	if theme == 3:
+		g1 = U.mat(Color("2d6a4a"), 0.85)
+		g2 = U.mat(Color("e9f1f8"), 0.8)
+		g3 = U.mat(Color("ffffff"), 0.8)
+	elif theme == 4:
+		g1 = U.mat(Color("e77fae"), 0.85)
+		g2 = U.mat(Color("f6a8c8"), 0.85)
+		g3 = U.mat(Color("ffd0e2"), 0.85)
 	var trees := [Vector3(-14.0, 0, -9.4), Vector3(-12.2, 0, -9.7), Vector3(-14.1, 0, -6.5), Vector3(-14.0, 0, 2.5), Vector3(-14.2, 0, 6.5),
-		Vector3(14.1, 0, -9.3), Vector3(12.0, 0, -9.7), Vector3(14.0, 0, -5.8), Vector3(14.2, 0, 3.0), Vector3(14.0, 0, 9.4),
+		Vector3(32.1, 0, -9.3), Vector3(30.0, 0, -9.7), Vector3(32.0, 0, -5.8), Vector3(32.2, 0, 3.0), Vector3(32.0, 0, 9.4),
+		Vector3(12.0, 0, -9.7), Vector3(17.0, 0, -9.8), Vector3(22.5, 0, -9.7), Vector3(27.0, 0, 9.6), Vector3(19.0, 0, 9.7),
 		Vector3(-5.0, 0, -9.7), Vector3(3.5, 0, -9.8), Vector3(8.0, 0, -9.7)]
 	for i in trees.size():
 		var p: Vector3 = trees[i]
@@ -400,15 +444,15 @@ func _operator() -> void:
 	var op := Node3D.new()
 	op.position = Vector3(c.x, 0, c.z + 0.25)
 	add_child(op)
-	var vest := U.mat(Color("ff7a1a"), 0.7)
+	var vest := U.mat(vest_col, 0.7)
 	var pants := U.mat(Color("2b3f6b"), 0.8)
 	U.add_box(op, Vector3(0.16, 0.55, 0.18), Vector3(-0.11, 0.28, 0), pants, 0.06)
 	U.add_box(op, Vector3(0.16, 0.55, 0.18), Vector3(0.11, 0.28, 0), pants, 0.06)
 	U.add_box(op, Vector3(0.46, 0.55, 0.28), Vector3(0, 0.82, 0), vest, 0.12)
 	U.add_box(op, Vector3(0.47, 0.06, 0.29), Vector3(0, 0.78, 0), U.mat(Color("e8f0f0"), 0.3, 0.0, 0.5), 0.02)
 	U.add_sphere(op, 0.16, Vector3(0, 1.25, 0), U.mat(Color("e7b088"), 0.8))
-	U.add_sphere(op, 0.18, Vector3(0, 1.33, 0), U.mat(Color("ffd21a"), 0.35), Vector3(1.0, 0.62, 1.0))
-	U.add_cyl(op, 0.21, 0.02, Vector3(0, 1.31, -0.02), U.mat(Color("ffd21a"), 0.35))
+	U.add_sphere(op, 0.18, Vector3(0, 1.33, 0), U.mat(hat_col, 0.35), Vector3(1.0, 0.62, 1.0))
+	U.add_cyl(op, 0.21, 0.02, Vector3(0, 1.31, -0.02), U.mat(hat_col, 0.35))
 	operator_arm = Node3D.new()
 	operator_arm.position = Vector3(0.28, 1.0, 0)
 	op.add_child(operator_arm)
@@ -469,7 +513,7 @@ func _clouds() -> void:
 	var cm := U.mat(Color(1, 1, 1), 1.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	for p in [Vector3(-22, 6, -18), Vector3(18, 8, -20), Vector3(-26, 2, 6), Vector3(26, 3, -2), Vector3(4, 10, -28), Vector3(-10, -6, 18), Vector3(16, -5, 16)]:
+	for p in [Vector3(-22, 6, -18), Vector3(24, 8, -20), Vector3(-26, 2, 6), Vector3(42, 3, -2), Vector3(4, 10, -28), Vector3(-10, -6, 18), Vector3(16, -5, 16)]:
 		var c := Node3D.new()
 		c.position = p
 		add_child(c)
@@ -479,9 +523,11 @@ func _clouds() -> void:
 
 func _walls() -> void:
 	U.solid(self, Vector3(1.0, 3.0, 20.0), Vector3(-13.7, 1.5, 0))
-	U.solid(self, Vector3(1.0, 3.0, 20.0), Vector3(13.7, 1.5, 0))
-	U.solid(self, Vector3(30.0, 3.0, 1.0), Vector3(0, 1.5, 9.2))
-	U.solid(self, Vector3(30.0, 3.0, 1.0), Vector3(0, 1.5, -9.2))
+	U.solid(self, Vector3(1.0, 3.0, 20.0), Vector3(31.7, 1.5, 0))
+	U.solid(self, Vector3(48.0, 3.0, 1.0), Vector3(9, 1.5, 9.2))
+	U.solid(self, Vector3(48.0, 3.0, 1.0), Vector3(9, 1.5, -9.2))
+	# invisible fence: the bale yard ends at the spinning hall line
+	U.solid(self, Vector3(0.6, 3.0, 17.0), Vector3(14.0, 1.5, 0))
 
 func spawn_bale(pos: Vector3, rot_y: float) -> Bale:
 	var b := Bale.new()
@@ -519,7 +565,7 @@ func update(delta: float, forklift: Node3D) -> void:
 						game.toast("Truck empty - next load on the way!")
 		"leaving":
 			truck_timer += delta
-			if truck_timer > 12.0:
+			if truck_timer > 12.0 - 2.5 * truck_upg:
 				var fp := forklift.global_position
 				if absf(fp.x - truck_home.x) > 2.6 or fp.z < truck_home.z - 3.0:
 					truck_state = "arriving"
@@ -532,6 +578,53 @@ func update(delta: float, forklift: Node3D) -> void:
 				truck_state = "parked"
 				truck_timer = 0.0
 				fill_truck()
+				var extra := restock(2 * truck_upg)
 				if game:
-					game.toast("Truck arrived with 6 new bales!")
+					game.truck_arrived(6, extra)
 					game.sfx.play("chime")
+
+func restock(n: int) -> int:
+	var placed := 0
+	for p in pallets:
+		if placed >= n:
+			break
+		var busy := false
+		for b in bales:
+			if not b.carried and absf(b.position.x - p.x) < 0.6 and absf(b.position.z - p.z) < 0.6:
+				busy = true
+				break
+		if not busy:
+			var nb := spawn_bale(p + Vector3(0, 0.15, 0), 0.0)
+			nb.scale = Vector3(0.01, 0.01, 0.01)
+			var tw := nb.create_tween()
+			tw.tween_property(nb, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			placed += 1
+	return placed
+
+func _weather() -> void:
+	if theme != 3 and theme != 4:
+		return
+	var p := CPUParticles3D.new()
+	p.amount = 260
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(26, 0.5, 12)
+	p.position = Vector3(9, 11, 0)
+	p.direction = Vector3(0.3, -1, 0.1)
+	p.spread = 15.0
+	p.gravity = Vector3(0, -0.6, 0)
+	p.initial_velocity_min = 1.0
+	p.initial_velocity_max = 1.8
+	var m := SphereMesh.new()
+	m.radius = 0.06 if theme == 3 else 0.05
+	m.height = m.radius * (2.0 if theme == 3 else 0.8)
+	m.radial_segments = 6
+	m.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("ffffff") if theme == 3 else Color("ffb3d1")
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.material = mat
+	p.mesh = m
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)

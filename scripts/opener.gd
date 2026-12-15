@@ -29,6 +29,7 @@ var flow := 0.0
 var inst := 0.0
 var head_y := 1.3
 var hot_slot := -1
+var rate_mult := 1.0
 var _t := 0.0
 
 func setup(count: int) -> void:
@@ -222,11 +223,11 @@ func update(delta: float) -> void:
 			if b.has_metal:
 				game.metal_hit(b)
 			else:
-				var amt := minf(b.kg, RATE * speed_level * KGH_TO_KGS * delta)
+				var amt := minf(b.kg, RATE * rate_mult * speed_level * KGH_TO_KGS * delta)
 				b.kg -= amt
 				b.update_height()
 				game.add_kg(amt)
-				inst = RATE * speed_level
+				inst = RATE * rate_mult * speed_level
 				if b.kg <= 0.5:
 					_finish(b)
 	head_y = lerpf(head_y, target_h, 1.0 - exp(-6.0 * delta))

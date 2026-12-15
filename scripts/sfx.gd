@@ -9,6 +9,9 @@ var hum: AudioStreamPlayer
 var alarm: AudioStreamPlayer
 var hydro: AudioStreamPlayer
 var muted := false
+var music_on := true
+var music: AudioStreamPlayer
+var _music_name := ""
 
 func _ready() -> void:
 	streams["click"] = _tone([880.0], 0.08, 0.45, "sine", 30.0)
@@ -23,7 +26,20 @@ func _ready() -> void:
 	streams["place"] = _arp([660.0, 880.0, 1320.0], 0.06, 0.4)
 	streams["star"] = _arp([1046.5, 1318.5, 1568.0, 2093.0], 0.07, 0.35)
 	streams["warn"] = _arp([988.0, 740.0, 988.0, 740.0], 0.12, 0.3, "square")
-	for i in 10:
+	streams["coin"] = _arp([1568.0, 2093.0], 0.045, 0.28)
+	streams["cash"] = _arp([1046.5, 1318.5, 1568.0, 2093.0, 2637.0], 0.05, 0.32)
+	streams["pop"] = _tone([620.0, 930.0], 0.09, 0.4, "sine", 24.0)
+	streams["tick"] = _tone([2200.0], 0.03, 0.25, "square", 60.0)
+	streams["levelup"] = _arp([523.25, 659.25, 783.99, 1046.5, 1318.5, 1568.0], 0.085, 0.38)
+	streams["combo"] = _arp([784.0, 988.0, 1175.0], 0.05, 0.35, "square")
+	streams["horn"] = _tone([196.0, 247.0, 294.0], 0.9, 0.4, "square", 2.0)
+	streams["bell"] = _tone([1318.0, 1760.0, 2637.0], 0.6, 0.35, "sine", 6.0)
+	streams["unlock"] = _arp([392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1568.0, 2093.0], 0.07, 0.36)
+	streams["fix"] = _arp([880.0, 1320.0, 1760.0], 0.05, 0.35)
+	music = AudioStreamPlayer.new()
+	music.volume_db = -11.0
+	add_child(music)
+	for i in 14:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		players.append(p)
@@ -52,6 +68,32 @@ func set_loop(p: AudioStreamPlayer, on: bool, pitch := 1.0) -> void:
 	elif not on and p.playing:
 		p.stop()
 	p.pitch_scale = clampf(pitch, 0.3, 3.0)
+
+func set_music(n: String) -> void:
+	if n == _music_name and music.playing:
+		return
+	_music_name = n
+	if not music_on or n == "":
+		music.stop()
+		return
+	var path := "res://music/%s.ogg" % n
+	if not ResourceLoader.exists(path):
+		music.stop()
+		return
+	var st: AudioStream = load(path)
+	if st is AudioStreamOggVorbis:
+		(st as AudioStreamOggVorbis).loop = true
+	music.stream = st
+	music.play()
+
+func set_music_on(on: bool) -> void:
+	music_on = on
+	if not on:
+		music.stop()
+	else:
+		var n := _music_name
+		_music_name = ""
+		set_music(n)
 
 func stop_all() -> void:
 	for p in [engine, hum, alarm, hydro]:
