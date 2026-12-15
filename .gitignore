@@ -1,0 +1,9 @@
+.godot/
+*.jks
+*.keystore
+keystore*
+*.properties
+*.apk
+*.aab
+*.idsig
+export_credentials.cfg
