@@ -3,10 +3,20 @@
 A miniature 3D textile-mill tycoon for Android: unload cotton bales with a forklift, feed the bale opener and grow the mill all the way to yarn bobbins shipped by truck.
 Made with Godot 4.8 by FrostCore Games. (v1 was "Bale Opener 3D".)
 
-**Download the Android APK (v2.0):** https://github.com/Micky9889900/bale-opener-3d/releases/download/v2.0/Yarntown-v2.0.apk
+**Download the Android APK (v2.1):** https://github.com/Micky9889900/bale-opener-3d/releases/download/v2.1/Yarntown-v2.1.apk
 
 ![Level map](docs/v2-map.png)
 ![Mill](docs/v2-mill.png)
+
+## New in v2.1: Story mode
+- A voiced storyline across all 60 shifts in 4 acts: Hamza the new forklift operator, strict Chief Fernanda, sneaky rival Rui Pinto, the always-yelling mill owner Sr. Armando and your ally Bia Sousa.
+- Visual-novel scenes with portraits, typewriter text, tap to skip and SKIP STORY. Voices are pre-rendered offline with Piper TTS (story_src/story.py).
+- In-level sabotage: Rui blocks your lane with pallets, jams the opener, swaps in bad cotton and steals bales. Clear it, report him or catch him for a bonus.
+- Angry boss zoom-ins, drama music stings, a reveal scene, a crew lineup, and a SPY ON RUI rewarded video.
+- The AI driver forklift now drives along a lane and waits for you instead of driving through things; shop cards have proper icons.
+
+![Story](docs/v21-story.png)
+![Sabotage](docs/v21-sabotage.png)
 
 ## What's in v2
 - 60 shifts on a scrolling level map with stars, a boss shift every 10 levels and new mill stations that unlock as you go (Opening & Cleaning, Mixing & Blending, Carding, Draw Frame, Ring, Rotor and Air-Jet Spinning, then a yarn dock and truck).
