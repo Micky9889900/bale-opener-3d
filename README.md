@@ -3,10 +3,14 @@
 A miniature 3D textile-mill tycoon for Android: unload cotton bales with a forklift, feed the bale opener and grow the mill all the way to yarn bobbins shipped by truck.
 Made with Godot 4.8 by FrostCore Games. (v1 was "Bale Opener 3D".)
 
-**Download the Android APK (v2.1):** https://github.com/Micky9889900/bale-opener-3d/releases/download/v2.1/Yarntown-v2.1.apk
+**Download the Android APK (v2.1.1):** https://github.com/Micky9889900/bale-opener-3d/releases/download/v2.1.1/Yarntown-v2.1.1.apk
 
 ![Level map](docs/v2-map.png)
 ![Mill](docs/v2-mill.png)
+
+## New in v2.1.1
+- New app icon by Hamza (yellow forklift, cotton bales, pink yarn ball).
+- Choose your name: a name screen on first launch (and once for saves from older versions), changeable in Settings. The story, crew screen and leaderboard use your name; the voices call you rookie, kid or operator.
 
 ## New in v2.1: Story mode
 - A voiced storyline across all 60 shifts in 4 acts: Hamza the new forklift operator, strict Chief Fernanda, sneaky rival Rui Pinto, the always-yelling mill owner Sr. Armando and your ally Bia Sousa.
