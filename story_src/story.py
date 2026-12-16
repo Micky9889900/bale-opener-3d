@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, re, concurrent.futures as cf
 ROOT = '/workspace/bale-opener/game'
 CAST = {
- 'player': {'name': 'Hamza', 'role': 'Forklift Operator (you)', 'color': '#ffd21a', 'portrait': 'player'},
+ 'player': {'name': '{name}', 'role': 'Forklift Operator (you)', 'color': '#ffd21a', 'portrait': 'player'},
  'chief':  {'name': 'Chief Fernanda', 'role': 'Shift Chief - strict but fair', 'color': '#3fd4c8', 'portrait': 'chief'},
  'rui':    {'name': 'Rui Pinto', 'role': 'Rival Operator - the saboteur', 'color': '#b77bff', 'portrait': 'rival'},
  'boss':   {'name': 'Sr. Armando', 'role': 'Mill Owner - always yelling', 'color': '#ff5a4a', 'portrait': 'boss'},
@@ -13,16 +13,16 @@ P, C, R, B, H = 'player', 'chief', 'rui', 'boss', 'bia'
 SCENES = {
  'pre_1': {'act': 'ACT 1: THE NEW HIRE', 'lines': [
    (C, "Welcome to Fiação Teixeira, the heart of Yarntown. I'm Fernanda, your shift chief.", ''),
-   (P, "Hamza, reporting for duty! Where do I start?", ''),
+   (P, "{name}, reporting for duty! Where do I start?", ''),
    (C, "Bales from the truck, onto the opener line. Simple. Just don't drop them.", ''),
    (R, "Ha! Another rookie. I give him one week.", ''),
-   (C, "Rui, back to work. Hamza, show me what you've got.", '')]},
+   (C, "Rui, back to work. {name}, show me what you've got.", '')]},
  'post_1': {'lines': [
-   (C, "Not bad for a first day, Hamza.", ''),
+   (C, "Not bad for a first day, {name}.", ''),
    (R, "Beginner's luck. Enjoy it while it lasts.", '')]},
  'pre_3': {'lines': [
    (B, "WHO is the new guy?!", 'angry'),
-   (C, "Sr. Armando, this is Hamza. He's quick.", ''),
+   (C, "Sr. Armando, this is {name}. He's quick.", ''),
    (B, "Quick? I want NUMBERS! Miss one quota and you're OUT!", 'angry'),
    (P, "Y-yes, sir!", '')]},
  'post_5': {'lines': [
@@ -38,7 +38,7 @@ SCENES = {
  'pre_10': {'lines': [
    (B, "Inspection day! The Lisbon buyers are watching my mill!", 'angry'),
    (B, "If this line stops even ONCE, heads will roll!", 'angry'),
-   (C, "Stay calm, Hamza. Keep the flow in the green.", '')]},
+   (C, "Stay calm, {name}. Keep the flow in the green.", '')]},
  'post_10': {'lines': [
    (B, "Hmph. The line held.", ''),
    (C, "Wait... someone loosened the opener belt before your shift.", 'sting'),
@@ -47,7 +47,7 @@ SCENES = {
  'pre_11': {'act': 'ACT 2: RIVALS', 'lines': [
    (C, "Something smells wrong on this floor.", ''),
    (R, "Smells like a rookie about to fail.", ''),
-   (H, "Hamza! I saw Rui near your lane with a pallet!", 'sting'),
+   (H, "{name}! I saw Rui near your lane with a pallet!", 'sting'),
    (C, "If anything blocks you, clear it fast. And report it.", '')]},
  'post_12': {'lines': [
    (P, "A pallet in my lane again. That was no accident.", ''),
@@ -58,7 +58,7 @@ SCENES = {
    (P, "That's a lie!", ''),
    (B, "One more mistake and you are DONE!", 'angry')]},
  'post_15': {'lines': [
-   (C, "I don't believe Rui. But I need proof, Hamza.", ''),
+   (C, "I don't believe Rui. But I need proof, {name}.", ''),
    (P, "Then I'll get you proof.", '')]},
  'pre_18': {'lines': [
    (R, "Why so serious? It's just a job.", ''),
@@ -76,7 +76,7 @@ SCENES = {
    (C, "The Operator of the Month vote is soon. You two are neck and neck.", ''),
    (R, "Not for long.", 'sting')]},
  'pre_25': {'lines': [
-   (B, "Three complaints about you this month, Hamza!", 'angry'),
+   (B, "Three complaints about you this month, {name}!", 'angry'),
    (P, "Sir, those were Rui's tricks!", ''),
    (B, "I don't want EXCUSES! Win this shift or clean out your locker!", 'angry')]},
  'post_25': {'lines': [
@@ -91,8 +91,8 @@ SCENES = {
    (P, "FioNorte? The rival mill?", '')]},
  'pre_30': {'lines': [
    (B, "FIRE in my mill last night! Someone left the opener running!", 'angry'),
-   (R, "It was Hamza's shift, boss.", ''),
-   (C, "Then tonight Hamza runs the boss shift. Let's see who is careless.", '')]},
+   (R, "It was {name}'s shift, boss.", ''),
+   (C, "Then tonight {name} runs the boss shift. Let's see who is careless.", '')]},
  'post_30': {'lines': [
    (C, "The camera caught something. I need one more night to be sure.", 'sting')]},
  'pre_33': {'lines': [
@@ -108,16 +108,16 @@ SCENES = {
    (C, "Rui will try something big. Be ready.", 'sting')]},
  'pre_40': {'lines': [
    (B, "Fernanda says she has PROOF of something. This better be good!", 'angry'),
-   (C, "Run the shift, Hamza. Watch the stock.", '')]},
+   (C, "Run the shift, {name}. Watch the stock.", '')]},
  'post_40': {'lines': [
    (C, "Sr. Armando. Look at the camera footage.", 'reveal'),
    (B, "That's... RUI! Jamming my opener! Swapping my cotton!", 'angry'),
    (H, "And here he is taking money from FioNorte.", ''),
    (R, "I... I can explain!", ''),
    (B, "EXPLAIN IT TO THE POLICE! YOU ARE FIRED!", 'angry'),
-   (B, "Hamza... I was wrong about you.", '')]},
+   (B, "{name}... I was wrong about you.", '')]},
  'pre_41': {'act': 'ACT 4: SHOWDOWN', 'lines': [
-   (B, "Hamza, from today you are Lead Operator.", ''),
+   (B, "{name}, from today you are Lead Operator.", ''),
    (C, "Congratulations. Now the real work begins.", ''),
    (P, "I won't let you down.", '')]},
  'pre_43': {'lines': [
@@ -138,7 +138,7 @@ SCENES = {
    (H, "It's the night guard! Rui paid him to open the gate!", 'reveal'),
    (B, "OUT! Both of them! Out of my yard!", 'angry')]},
  'pre_53': {'lines': [
-   (C, "I'm retiring after this season, Hamza.", ''),
+   (C, "I'm retiring after this season, {name}.", ''),
    (C, "Sr. Armando needs a new chief. Prove it's you.", ''),
    (P, "Fernanda... I'll make you proud.", '')]},
  'pre_55': {'lines': [
@@ -150,12 +150,12 @@ SCENES = {
    (B, "I never trusted anyone with my mill. Don't make me regret it.", '')]},
  'pre_60': {'lines': [
    (B, "This is it! The Lisbon buyers are HERE!", 'angry'),
-   (R, "One last surprise for you, Hamza!", ''),
+   (R, "One last surprise for you, {name}!", ''),
    (H, "We've got your back! The whole mill does!", ''),
    (C, "Go get them.", 'sting')]},
  'post_60': {'lines': [
    (B, "A RECORD! The Lisbon contract is OURS!", 'reveal'),
-   (B, "Hamza... from today, you are the Chief of Fiação Teixeira.", ''),
+   (B, "{name}... from today, you are the Chief of Fiação Teixeira.", ''),
    (R, "...Okay. You won, rookie. Fair and square.", ''),
    (C, "Here. My helmet. It suits you better.", ''),
    (H, "Party in the canteen tonight!", ''),
@@ -184,14 +184,38 @@ VOICE = {
  'boss':   dict(model='/workspace/angrydonkey/tts/en_US-norman-medium.onnx', ls=0.95, pitch=0.92, boss=True),
  'bia':    dict(model='/workspace/voice/en_US-ljspeech-high.onnx', ls=0.9, pitch=1.1, boss=False),
 }
+# Voiced versions of lines that show {name}: the audio uses a nickname so any chosen name works.
+SPOKEN = {
+ '{name}, reporting for duty! Where do I start?': 'Rookie, reporting for duty! Where do I start?',
+ 'Rui, back to work. {name}, show me what you\'ve got.': 'Rui, back to work. Rookie, show me what you\'ve got.',
+ 'Not bad for a first day, {name}.': 'Not bad for a first day, rookie.',
+ 'Sr. Armando, this is {name}. He\'s quick.': 'Senhor Armando, this is our new operator. He\'s quick.',
+ 'Stay calm, {name}. Keep the flow in the green.': 'Stay calm, kid. Keep the flow in the green.',
+ '{name}! I saw Rui near your lane with a pallet!': 'Hey! I saw Rui near your lane with a pallet!',
+ 'I don\'t believe Rui. But I need proof, {name}.': 'I don\'t believe Rui. But I need proof.',
+ 'Three complaints about you this month, {name}!': 'Three complaints about you this month!',
+ 'It was {name}\'s shift, boss.': 'It was the new guy\'s shift, boss.',
+ 'Then tonight {name} runs the boss shift. Let\'s see who is careless.': 'Then tonight our new operator runs the boss shift. Let\'s see who is careless.',
+ 'Run the shift, {name}. Watch the stock.': 'Run the shift, kid. Watch the stock.',
+ '{name}... I was wrong about you.': 'Kid... I was wrong about you.',
+ '{name}, from today you are Lead Operator.': 'From today, you are Lead Operator.',
+ 'I\'m retiring after this season, {name}.': 'I\'m retiring after this season.',
+ 'One last surprise for you, {name}!': 'One last surprise for you, rookie!',
+ '{name}... from today, you are the Chief of Fia\u00e7\u00e3o Teixeira.': 'From today, you are the Chief of Fia\u00e7\u00e3o Teixeira.',
+}
+
 def tts_text(t):
+    t = SPOKEN.get(t, t)
     t = t.replace('Fiação', 'Fee-a-sow').replace('Sr.', 'Senhor').replace('FioNorte', 'Fio Norte').replace('Teixeira', 'Tay shay rah')
-    t = t.replace('Hamza', 'Hamza').replace('Bia', 'Bee-ah').replace('...', ', ')
+    t = t.replace('Bia', 'Bee-ah').replace('...', ', ')
     return t.lower() if t.isupper() else re.sub(r'\b([A-Z]{2,})\b', lambda m: m.group(1).capitalize(), t)
 def render(job):
     lid, who, text, mood = job
     v = VOICE[who]
     out = f'{ROOT}/story/voice/{lid}.ogg'
+    only = [a.split('=',1)[1].split(',') for a in sys.argv if a.startswith('--only=')]
+    if only and lid not in only[0]:
+        return lid
     if os.path.exists(out) and '--force' not in sys.argv:
         return lid
     wav = f'/tmp/yt_voice/{lid}.wav'

@@ -194,6 +194,14 @@ func _build_big() -> void:
 	big_text.custom_minimum_size = Vector2(900, 0)
 	big_card.visible = false
 
+func named(t: String) -> String:
+	if not t.contains("{name}"):
+		return t
+	var n := "Rookie"
+	if game and game.save:
+		n = game.save.player_name()
+	return t.replace("{name}", n)
+
 func portrait(who: String) -> Texture2D:
 	if _por_cache.has(who):
 		return _por_cache[who]
@@ -269,12 +277,12 @@ func _next() -> void:
 	name_plate.visible = true
 	por_frame.visible = true
 	tap_lbl.visible = false
-	text_lbl.text = String(ln["text"])
+	text_lbl.text = named(String(ln["text"]))
 	text_lbl.visible_characters = 0
 	text_lbl.add_theme_color_override("font_color", Color("cfe0ff") if String(ln["mood"]) == "whisper" else Color.WHITE)
 	shown = 0.0
 	typing = true
-	name_lbl.text = String(c["name"])
+	name_lbl.text = named(String(c["name"]))
 	name_plate.add_theme_stylebox_override("panel", UI.style(col.darkened(0.25), 16, 4, Color(1, 1, 1, 0.9), 4))
 	por_tex.texture = portrait(who)
 	por_frame.add_theme_stylebox_override("panel", UI.style(col, 26, 6, Color("1d2a44"), 10))
@@ -428,9 +436,9 @@ func bark(id: String, dur := 2.8, text_override := "") -> void:
 	var who := String(b["who"])
 	var c: Dictionary = StoryData.CAST[who]
 	bark_por.texture = portrait(who)
-	bark_name.text = String(c["name"])
+	bark_name.text = named(String(c["name"]))
 	bark_name.add_theme_color_override("font_color", Color(String(c["color"])))
-	bark_text.text = text_override if text_override != "" else String(b["text"])
+	bark_text.text = named(text_override if text_override != "" else String(b["text"]))
 	bark_card.add_theme_stylebox_override("panel", UI.style(Color(0.08, 0.11, 0.22, 0.95), 22, 4, Color(String(c["color"])), 6))
 	bark_card.visible = true
 	bark_card.reset_size()
@@ -456,7 +464,7 @@ func big_reaction(id: String, angry: bool, dur := 2.6) -> void:
 	fr.size = Vector2(352, 352)
 	fr.pivot_offset = Vector2(176, 176)
 	fr.position = Vector2(vw * 0.5 - 176.0, 90)
-	big_text.text = String(b["text"])
+	big_text.text = named(String(b["text"]))
 	big_text.add_theme_color_override("font_outline_color", Color("8a1010") if angry else Color("1d6b2a"))
 	big_text.custom_minimum_size = Vector2(900, 0)
 	big_text.position = Vector2(vw * 0.5 - 450.0, 470)

@@ -46,6 +46,8 @@ static func defaults() -> Dictionary:
 		"story_last": "",
 		"story_on": true,
 		"evidence": 0,
+		"player_name": "",
+		"name_set": false,
 	}
 
 func load_game(p := PATH) -> void:
@@ -306,3 +308,32 @@ func pass_ready() -> int:
 
 func special_available() -> bool:
 	return int(d["special_day"]) != today() and int(d["unlocked"]) >= 3
+
+const DEFAULT_NAME := "Rookie"
+static var current_name := "Rookie"
+const NAME_MAX := 12
+
+static func clean_name(raw: String) -> String:
+	var out := ""
+	for ch in raw.strip_edges():
+		var c := ch.unicode_at(0)
+		if c < 32 or c == 127 or ch in ["{", "}", "<", ">", "[", "]", "\\"]:
+			continue
+		out += ch
+	out = out.strip_edges()
+	if out.length() > NAME_MAX:
+		out = out.substr(0, NAME_MAX).strip_edges()
+	return out
+
+func player_name() -> String:
+	var n := clean_name(String(d.get("player_name", "")))
+	return n if n != "" else DEFAULT_NAME
+
+func sync_name() -> void:
+	current_name = player_name()
+
+func set_player_name(raw: String) -> void:
+	var n := clean_name(raw)
+	d["player_name"] = n if n != "" else DEFAULT_NAME
+	d["name_set"] = true
+	save_game()

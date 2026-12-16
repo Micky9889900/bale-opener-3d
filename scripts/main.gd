@@ -134,9 +134,33 @@ func _ready() -> void:
 		_run_shot()
 		return
 	_check_offline(true)
+	if not bool(save.d.get("name_set", false)):
+		# first launch (or an older save): wait for the consent flow, then ask for the name
+		_await_consent_then_name()
+	elif save.login_available() and int(save.d["launches"]) > 1 and not meta.any_modal():
+		meta.open_daily()
+	save.sync_name()
+	save.save_game()
+
+func _await_consent_then_name() -> void:
+	var waited := 0.0
+	while not ads.consent_ok and waited < 90.0:
+		await get_tree().create_timer(0.25).timeout
+		waited += 0.25
+	await get_tree().create_timer(0.4).timeout
+	if state == "menu" or state == "map" or state == "meta":
+		meta.clear_modal()
+		meta.open_name_entry(false)
+
+func after_name_chosen() -> void:
+	juice.banner("WELCOME, %s!" % save.player_name().to_upper(), "Your story at Yarntown begins", Color("ffd21a"), 1.6)
+	juice.confetti(Vector2(640, 260), 80)
+	if int(save.d["launches"]) <= 1 and story_enabled():
+		# brand-new player: go straight into the first story scene
+		start_level(1)
+		return
 	if save.login_available() and int(save.d["launches"]) > 1 and not meta.any_modal():
 		meta.open_daily()
-	save.save_game()
 
 func _check_offline(_launch: bool) -> void:
 	var last := int(save.d["last_exit"])
@@ -1963,6 +1987,17 @@ func _run_shot() -> void:
 			kg = float(cfg["quota"]) * 0.42
 			time_left = 0.01
 			await get_tree().create_timer(1.25).timeout
+		"name":
+			await _frames(10)
+			meta.open_name_entry(false)
+			await _frames(5)
+			meta.name_edit.text = "Turbo"
+			await _frames(20)
+		"namesettings":
+			save.d["player_name"] = "Bolt"
+			save.d["name_set"] = true
+			meta.open_settings()
+			await _frames(20)
 		"icon":
 			_build_scene(Econ.level_config(2), true)
 			state = "shot"
@@ -2297,6 +2332,8 @@ func _run_autotest() -> void:
 	# ---- story
 	print("[story]")
 	await _test_story()
+	print("[name]")
+	await _test_name()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -2918,3 +2955,96 @@ func _has_job(id: int) -> bool:
 		if int(j["id"]) == id:
 			return true
 	return false
+
+func _test_name() -> void:
+	_ok(Save.clean_name("   ") == "", "blank name cleans to empty")
+	_ok(Save.clean_name("  Ana  ") == "Ana", "name trimmed")
+	_ok(Save.clean_name("Abcdefghijklmnop") == "Abcdefghijklmnop".substr(0, 12), "name capped at 12 chars")
+	_ok(Save.clean_name("{name}") == "name", "template braces stripped")
+	save.d = Save.defaults()
+	_ok(not bool(save.d["name_set"]) and save.player_name() == "Rookie", "new save: no name yet, default Rookie")
+	# old v2.1 save without the name fields -> prompt once
+	var old := Save.defaults()
+	old.erase("name_set")
+	old.erase("player_name")
+	old["coins"] = 777
+	var f := FileAccess.open("user://old_v21_save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(old))
+	f.close()
+	var so := Save.new()
+	so.load_game("user://old_v21_save.json")
+	_ok(not bool(so.d.get("name_set", false)) and so.coins() == 777, "v2.1 save loads and needs the name prompt")
+	# skip -> Rookie
+	meta.open_name_entry(false)
+	await _frames(2)
+	_ok(meta.name_edit != null and meta.name_edit.max_length == 12, "name screen shown, max 12 chars")
+	meta.confirm_name("   ")
+	await _frames(2)
+	_ok(save.player_name() == "Rookie" and bool(save.d["name_set"]), "empty/skip becomes Rookie and is marked set")
+	goto_menu()
+	await _frames(2)
+	# choose a name
+	meta.open_name_entry(false)
+	await _frames(2)
+	meta.name_edit.text = "  Zeca "
+	meta.confirm_name(meta.name_edit.text)
+	await _frames(2)
+	_ok(save.player_name() == "Zeca" and Save.current_name == "Zeca", "typed name saved (trimmed)")
+	goto_menu()
+	await _frames(2)
+	var s5 := Save.new()
+	s5.load_game(save.path)
+	_ok(s5.player_name() == "Zeca" and bool(s5.d["name_set"]), "name persists in the save file")
+	# substitution in story text, cast, dialogue and barks
+	var leftover := 0
+	var hits := 0
+	for k in StoryData.SCENES.keys():
+		for ln in (StoryData.SCENES[k] as Dictionary)["lines"]:
+			var t := dialog.named(String(ln["text"]))
+			if String(ln["text"]).contains("{name}"):
+				hits += 1
+			if t.contains("{name}") or t.contains("Hamza"):
+				leftover += 1
+	for k in StoryData.BARKS.keys():
+		var t2 := dialog.named(String(StoryData.BARKS[k]["text"]))
+		if t2.contains("{name}") or t2.contains("Hamza"):
+			leftover += 1
+	_ok(hits == 16 and leftover == 0, "all %d {name} lines substituted, none left (%d bad)" % [hits, leftover])
+	_ok(dialog.named("{name}, reporting for duty!") == "Zeca, reporting for duty!", "dialogue uses chosen name")
+	_ok(dialog.named(String(StoryData.CAST["player"]["name"])) == "Zeca", "player name plate uses chosen name")
+	story_force = true
+	dialog.play("pre_1")
+	await _frames(2)
+	var guard2 := 0
+	while dialog.is_active() and not dialog.text_lbl.text.begins_with("Zeca, reporting") and guard2 < 10:
+		dialog.advance()
+		await _frames(1)
+		guard2 += 1
+	_ok(dialog.text_lbl.text.begins_with("Zeca, reporting"), "story scene shows chosen name: " + dialog.text_lbl.text)
+	dialog.skip()
+	await _frames(2)
+	story_force = false
+	dialog.bark("chief_good", 0.5, "Well done, {name}!")
+	_ok(dialog.bark_text.text == "Well done, Zeca!", "bark override uses chosen name")
+	# change in settings
+	meta.open_settings()
+	await _frames(2)
+	meta.open_name_entry(true)
+	await _frames(2)
+	meta.confirm_name("Bolt")
+	await _frames(2)
+	_ok(save.player_name() == "Bolt", "name changed from settings")
+	meta.clear_modal()
+	meta.open_crew()
+	await _frames(2)
+	meta.clear_modal()
+	var rows := meta.leaderboard_rows()
+	var me_named := false
+	for r in rows:
+		if bool(r["me"]) and String(r["name"]).begins_with("BOLT"):
+			me_named = true
+	_ok(me_named, "leaderboard shows the chosen name")
+	save.d = Save.defaults()
+	save.sync_name()
+	goto_menu()
+	await _frames(2)

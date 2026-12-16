@@ -1041,13 +1041,14 @@ func leaderboard_rows() -> Array:
 		if i < 2:
 			f = rng.randf_range(1.6, 2.6)
 		rows.append({"name": nm, "score": int(base * f + rng.randi_range(0, 400)), "me": false})
-	rows.append({"name": "YOU", "score": me, "me": true})
+	rows.append({"name": save.player_name().to_upper() + " (YOU)", "score": me, "me": true})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]))
 	return rows
 
 # =============================================================== settings
 func open_settings() -> void:
-	var v := _modal("SETTINGS", Vector2(560, 640))
+	var v := _modal("SETTINGS", Vector2(560, 700))
+	UI.button(v, "NAME:  %s   (CHANGE)" % save.player_name(), Color("2f9e6a"), func() -> void: open_name_entry(true), 24, Vector2(400, 60)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	for k in [["sound", "SOUND"], ["music", "MUSIC"], ["haptics", "VIBRATION"], ["story_on", "STORY SCENES"]]:
 		var key: String = k[0]
 		var on: bool = save.d[key]
@@ -1345,7 +1346,7 @@ func open_crew() -> void:
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		tr.custom_minimum_size = Vector2(188, 188)
 		cv.add_child(tr)
-		UI.label(cv, String(c["name"]), 24, Color.WHITE)
+		UI.label(cv, String(c["name"]).replace("{name}", save.player_name()), 24, Color.WHITE)
 		var rl := UI.label(cv, String(c["role"]), 17, Color("e8eefc"), HORIZONTAL_ALIGNMENT_CENTER, 4)
 		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		rl.custom_minimum_size = Vector2(188, 0)
@@ -1355,3 +1356,80 @@ func open_crew() -> void:
 	var last := String(save.d.get("story_last", ""))
 	if last != "":
 		UI.button(v, "REPLAY LAST SCENE", Color("8a3fd1"), func() -> void: game.replay_scene(last), 24, Vector2(360, 60)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+# =============================================================== player name
+const NAME_SUGGESTIONS := ["Turbo", "Bolt", "Cotton", "Spindle", "Ace", "Zippy", "Dash", "Nova", "Bobbin", "Rocket", "Speedy", "Chief Jr", "Sunny", "Flash", "Comet", "Tiger"]
+var name_edit: LineEdit
+var name_first := false
+
+func open_name_entry(from_settings := false) -> void:
+	name_first = not from_settings
+	var v := _modal("WHAT'S YOUR NAME?" if not from_settings else "CHANGE YOUR NAME", Vector2(760, 560), false)
+	var top := HBoxContainer.new()
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_theme_constant_override("separation", 18)
+	v.add_child(top)
+	var fr := PanelContainer.new()
+	fr.add_theme_stylebox_override("panel", UI.style(Color("ffd21a"), 20, 5, Color("1d2a44"), 6))
+	top.add_child(fr)
+	var por := TextureRect.new()
+	por.texture = game.dialog.portrait("player")
+	por.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	por.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	por.custom_minimum_size = Vector2(130, 130)
+	fr.add_child(por)
+	var intro := UI.label(top, "Welcome to Yarntown!\nChief Fernanda wants to know\nwhat to call you.", 26, Color("cfe0ff"), HORIZONTAL_ALIGNMENT_LEFT)
+	if from_settings:
+		intro.text = "Pick a new name.\nEveryone in the mill\nwill call you that."
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	name_edit = LineEdit.new()
+	name_edit.max_length = Save.NAME_MAX
+	name_edit.placeholder_text = "Type your name"
+	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_edit.custom_minimum_size = Vector2(400, 76)
+	name_edit.add_theme_font_size_override("font_size", 38)
+	name_edit.add_theme_color_override("font_color", Color.WHITE)
+	name_edit.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.4))
+	name_edit.add_theme_color_override("caret_color", Color("ffd21a"))
+	var sb := UI.style(Color("0f1a33"), 18, 4, Color("ffd21a"), 4)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	name_edit.add_theme_stylebox_override("normal", sb)
+	name_edit.add_theme_stylebox_override("focus", UI.style(Color("14244a"), 18, 5, Color("7fe8ff"), 4))
+	name_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
+	if bool(save.d.get("name_set", false)):
+		name_edit.text = save.player_name()
+	row.add_child(name_edit)
+	UI.button(row, "RANDOM", Color("8a5cff"), func() -> void:
+		var pick: String = NAME_SUGGESTIONS[randi() % NAME_SUGGESTIONS.size()]
+		if name_edit.text == pick:
+			pick = NAME_SUGGESTIONS[(NAME_SUGGESTIONS.find(pick) + 1) % NAME_SUGGESTIONS.size()]
+		name_edit.text = pick
+		game.sfx.play("pop"), 26, Vector2(190, 76))
+	UI.label(v, "Up to 12 characters", 18, Color("9fb0d0"), HORIZONTAL_ALIGNMENT_CENTER, 4)
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 16)
+	v.add_child(btns)
+	UI.button(btns, "LET'S GO!" if not from_settings else "SAVE", Color("33b249"), func() -> void: confirm_name(name_edit.text), 36, Vector2(300, 82))
+	if not from_settings:
+		UI.button(btns, "SKIP (ROOKIE)", Color("5b6b85"), func() -> void: confirm_name(Save.DEFAULT_NAME), 22, Vector2(220, 82))
+	else:
+		UI.button(btns, "BACK", Color("5b6b85"), func() -> void: open_settings(), 24, Vector2(180, 82))
+	name_edit.text_submitted.connect(func(t: String) -> void: confirm_name(t))
+
+func confirm_name(raw: String) -> void:
+	var was_first := name_first
+	save.set_player_name(raw)
+	save.sync_name()
+	clear_modal()
+	game.sfx.play("unlock")
+	if was_first:
+		game.after_name_chosen()
+	else:
+		open_settings()
+		toast("Your name is now %s!" % save.player_name())
