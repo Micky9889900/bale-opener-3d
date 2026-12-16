@@ -48,6 +48,107 @@ class Icon extends Control:
 				draw_rect(Rect2(c + Vector2(-r * 0.65, -r * 0.2), Vector2(r * 1.3, r * 1.1)), Color("e9eef5"))
 				draw_circle(c + Vector2(0, r * 0.3), r * 0.15, Color("39414f"))
 
+# Rounded colour tile with a white glyph, used for shop / mission cards.
+class TileIcon extends Control:
+	var kind := ""
+	var col := Color.WHITE
+	func _init(k := "", c := Color.WHITE, s := 64.0) -> void:
+		kind = k
+		col = c
+		custom_minimum_size = Vector2(s, s)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var r := minf(size.x, size.y)
+		var o := (size - Vector2(r, r)) * 0.5
+		var rect := Rect2(o, Vector2(r, r))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = col.darkened(0.25)
+		sb.set_corner_radius_all(int(r * 0.24))
+		draw_style_box(sb, rect)
+		var sb2 := StyleBoxFlat.new()
+		sb2.bg_color = col
+		sb2.set_corner_radius_all(int(r * 0.24))
+		draw_style_box(sb2, Rect2(o, Vector2(r, r * 0.9)))
+		var sb3 := StyleBoxFlat.new()
+		sb3.bg_color = Color(1, 1, 1, 0.18)
+		sb3.set_corner_radius_all(int(r * 0.2))
+		draw_style_box(sb3, Rect2(o + Vector2(r * 0.08, r * 0.06), Vector2(r * 0.84, r * 0.34)))
+		var c := o + Vector2(r * 0.5, r * 0.46)
+		var u := r / 64.0
+		var w := Color.WHITE
+		var sh := Color(0, 0, 0, 0.25)
+		match kind:
+			"fork_speed":
+				draw_arc(c + Vector2(0, 6) * u, 20 * u, PI, TAU, 24, sh, 7 * u)
+				draw_arc(c + Vector2(0, 4) * u, 20 * u, PI, TAU, 24, w, 6 * u)
+				draw_line(c + Vector2(0, 4) * u, c + Vector2(13, -10) * u, w, 5 * u)
+				draw_circle(c + Vector2(0, 4) * u, 5 * u, w)
+			"lift_speed":
+				draw_rect(Rect2(c + Vector2(-16, -20) * u, Vector2(5, 40) * u), w)
+				draw_rect(Rect2(c + Vector2(-11, 12) * u, Vector2(26, 5) * u), w)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(6, -22) * u, c + Vector2(18, -8) * u, c + Vector2(-6, -8) * u]), w)
+				draw_rect(Rect2(c + Vector2(3, -9) * u, Vector2(6, 16) * u), w)
+			"carry2":
+				for k in 2:
+					var y := -18.0 + k * 19.0
+					draw_rect(Rect2(c + Vector2(-17, y) * u, Vector2(34, 17) * u), w)
+					draw_rect(Rect2(c + Vector2(-6, y) * u, Vector2(3, 17) * u), col.darkened(0.2))
+					draw_rect(Rect2(c + Vector2(4, y) * u, Vector2(3, 17) * u), col.darkened(0.2))
+			"tower_speed":
+				for k in 8:
+					var a := k * TAU / 8.0
+					draw_line(c, c + Vector2(cos(a), sin(a)) * 21 * u, w, 7 * u)
+				draw_circle(c, 13 * u, w)
+				draw_circle(c, 6 * u, col)
+			"slots":
+				draw_rect(Rect2(c + Vector2(-20, -20) * u, Vector2(40, 40) * u), w, false, 4 * u)
+				draw_rect(Rect2(c + Vector2(-3, -12) * u, Vector2(6, 24) * u), w)
+				draw_rect(Rect2(c + Vector2(-12, -3) * u, Vector2(24, 6) * u), w)
+			"truck":
+				draw_rect(Rect2(c + Vector2(-22, -14) * u, Vector2(28, 22) * u), w)
+				draw_rect(Rect2(c + Vector2(8, -6) * u, Vector2(14, 14) * u), w)
+				draw_circle(c + Vector2(-12, 12) * u, 6 * u, w)
+				draw_circle(c + Vector2(12, 12) * u, 6 * u, w)
+				draw_circle(c + Vector2(-12, 12) * u, 2.5 * u, col)
+				draw_circle(c + Vector2(12, 12) * u, 2.5 * u, col)
+			"quota_bonus":
+				draw_circle(c, 21 * u, w)
+				draw_polyline(PackedVector2Array([c + Vector2(-10, 0) * u, c + Vector2(-3, 8) * u, c + Vector2(11, -8) * u]), col, 6 * u)
+			"coin_bonus":
+				draw_circle(c + Vector2(-4, 4) * u, 17 * u, w)
+				draw_rect(Rect2(c + Vector2(-6.5, -6) * u, Vector2(5, 20) * u), col)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(15, -24) * u, c + Vector2(25, -10) * u, c + Vector2(5, -10) * u]), w)
+				draw_rect(Rect2(c + Vector2(12, -11) * u, Vector2(6, 12) * u), w)
+			"worker":
+				draw_circle(c + Vector2(0, -6) * u, 11 * u, w)
+				draw_arc(c + Vector2(0, -10) * u, 13 * u, PI, TAU, 16, w, 6 * u)
+				draw_rect(Rect2(c + Vector2(-16, -12) * u, Vector2(32, 4) * u), w)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-18, 22) * u, c + Vector2(-12, 7) * u, c + Vector2(12, 7) * u, c + Vector2(18, 22) * u]), w)
+			"check":
+				draw_polyline(PackedVector2Array([c + Vector2(-14, 0) * u, c + Vector2(-4, 10) * u, c + Vector2(15, -11) * u]), w, 8 * u)
+			"trophy":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-15, -18) * u, c + Vector2(15, -18) * u, c + Vector2(10, 4) * u, c + Vector2(-10, 4) * u]), w)
+				draw_rect(Rect2(c + Vector2(-3, 4) * u, Vector2(6, 10) * u), w)
+				draw_rect(Rect2(c + Vector2(-11, 14) * u, Vector2(22, 6) * u), w)
+				draw_arc(c + Vector2(-15, -10) * u, 7 * u, PI * 0.5, PI * 1.5, 10, w, 3 * u)
+				draw_arc(c + Vector2(15, -10) * u, 7 * u, -PI * 0.5, PI * 0.5, 10, w, 3 * u)
+			"fork":
+				draw_rect(Rect2(c + Vector2(-16, -16) * u, Vector2(22, 22) * u), w)
+				draw_rect(Rect2(c + Vector2(8, -22) * u, Vector2(4, 36) * u), w)
+				draw_rect(Rect2(c + Vector2(8, 10) * u, Vector2(14, 4) * u), w)
+				draw_circle(c + Vector2(-10, 12) * u, 6 * u, w)
+				draw_circle(c + Vector2(4, 12) * u, 5 * u, w)
+			"outfit":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -20) * u, c + Vector2(8, -20) * u, c + Vector2(22, -10) * u, c + Vector2(16, -2) * u, c + Vector2(12, -6) * u, c + Vector2(12, 20) * u, c + Vector2(-12, 20) * u, c + Vector2(-12, -6) * u, c + Vector2(-16, -2) * u, c + Vector2(-22, -10) * u]), w)
+			"theme":
+				draw_circle(c + Vector2(-6, -6) * u, 11 * u, w)
+				for k in 8:
+					var a := k * TAU / 8.0
+					draw_line(c + Vector2(-6, -6) * u + Vector2(cos(a), sin(a)) * 14 * u, c + Vector2(-6, -6) * u + Vector2(cos(a), sin(a)) * 19 * u, w, 3 * u)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-22, 20) * u, c + Vector2(2, 2) * u, c + Vector2(22, 20) * u]), w)
+			_:
+				pass
+
 static func style(col: Color, radius := 18, border := 3, border_col := Color(0, 0, 0, 0.35), shadow := 6) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col

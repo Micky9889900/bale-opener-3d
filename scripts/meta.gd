@@ -166,6 +166,7 @@ func _build_home() -> void:
 	_side_button(home, "spin", "SPIN", "coin", Color("d63d8e"), func() -> void: open_spin(), Vector2(16, 202), Control.PRESET_TOP_LEFT)
 	_side_button(home, "missions", "MISSIONS", "star", Color("2f9e6a"), func() -> void: open_missions(), Vector2(16, 284), Control.PRESET_TOP_LEFT)
 	_side_button(home, "pass", "MILL PASS", "gem", Color("7d4cff"), func() -> void: open_pass(), Vector2(16, 366), Control.PRESET_TOP_LEFT)
+	_side_button(home, "story", "STORY", "star", Color("8a3fd1"), func() -> void: open_crew(), Vector2(16, 448), Control.PRESET_TOP_LEFT)
 	_side_button(home, "shop", "UPGRADES", "bolt", Color("2f6fd6"), func() -> void: open_shop("upgrades"), Vector2(16, 120), Control.PRESET_TOP_RIGHT)
 	_side_button(home, "staff", "STAFF", "coin", Color("1f8fb0"), func() -> void: open_shop("staff"), Vector2(16, 202), Control.PRESET_TOP_RIGHT)
 	_side_button(home, "style", "STYLE", "gem", Color("c0486e"), func() -> void: open_shop("style"), Vector2(16, 284), Control.PRESET_TOP_RIGHT)
@@ -482,6 +483,12 @@ func open_preshift(lv: int, special := false) -> void:
 	else:
 		UI.icon_button(boost_row, "ad", "SPEED BOOST +40%", Color("8a5cff"), func() -> void:
 			_rewarded("boost:%d:%d" % [lv, 1 if special else 0]), 22, Vector2(340, 60))
+	if Story.rui_active(lv) and not special and not c["tutorial"]:
+		if game.spy_shield:
+			UI.label(v, "BIA IS WATCHING RUI - his first trick will be blocked!", 22, Color("ff8fc8"))
+		else:
+			UI.icon_button(v, "ad", "SPY ON RUI: block his first trick", Color("8a3fd1"), func() -> void:
+				_rewarded("spy:%d:%d" % [lv, 1 if special else 0]), 22, Vector2(460, 58)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var go := UI.button(v, "START!", Color("33b249"), func() -> void:
 		clear_modal()
 		game.start_level(lv, {"coop": coop, "special": special}), 40, Vector2(300, 80))
@@ -536,15 +543,13 @@ func open_shop(tab: String) -> void:
 	shop_tab = tab
 	game.show_meta_screen("shop")
 
-func _card(parent: Control, title: String, sub: String, col: Color) -> HBoxContainer:
+func _card(parent: Control, title: String, sub: String, col: Color, icon := "") -> HBoxContainer:
 	var p := UI.panel(parent, Color("1f335f"), 18)
 	p.custom_minimum_size = Vector2(780, 96)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	p.add_child(h)
-	var sw := ColorRect.new()
-	sw.color = col
-	sw.custom_minimum_size = Vector2(60, 60)
+	var sw := UI.TileIcon.new(icon, col, 64.0)
 	h.add_child(sw)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -568,7 +573,7 @@ func refresh_shop() -> void:
 				var id: String = u["id"]
 				var l := save.upg(id)
 				var mx := int(u["max"])
-				var h := _card(shop_list, "%s   Lv %d/%d" % [u["name"], l, mx], String(u["desc"]), ucols[i % ucols.size()])
+				var h := _card(shop_list, "%s   Lv %d/%d" % [u["name"], l, mx], String(u["desc"]), ucols[i % ucols.size()], String(u["id"]))
 				i += 1
 				if l >= mx:
 					UI.label(h, "MAX", 30, Color("8dffb0")).custom_minimum_size = Vector2(190, 60)
@@ -586,7 +591,7 @@ func refresh_shop() -> void:
 				var sub := String(w["desc"]) + "   +%d coins/min each level" % int(w["value"])
 				if locked:
 					sub = "Station opens at shift %d" % int(Econ.STATIONS[si]["unlock"])
-				var h2 := _card(shop_list, "%s   %s" % [w["name"], ("Lv %d" % l2) if l2 > 0 else "NOT HIRED"], sub, Color("ff7a1a") if l2 > 0 else Color("566070"))
+				var h2 := _card(shop_list, "%s   %s" % [w["name"], ("Lv %d" % l2) if l2 > 0 else "NOT HIRED"], sub, Color("ff7a1a") if l2 > 0 else Color("566070"), "worker")
 				if locked:
 					UI.label(h2, "LOCKED", 26, Color("a0a8b8")).custom_minimum_size = Vector2(190, 60)
 				else:
@@ -630,7 +635,7 @@ func _style_card(kind: String, it: Dictionary) -> void:
 			sub = "Watch %d videos  (%d/%d)" % [int(cost["ads"]), int((save.d["ad_progress"] as Dictionary).get(id, 0)), int(cost["ads"])]
 		elif cost.has("level"):
 			sub = "Reach shift %d" % int(cost["level"])
-	var h := _card(shop_list, String(it["name"]), sub, col)
+	var h := _card(shop_list, String(it["name"]), sub, col, kind)
 	var equipped: bool = String(save.d["equip"][kind]) == id
 	if equipped:
 		UI.label(h, "EQUIPPED", 24, Color("8dffb0")).custom_minimum_size = Vector2(190, 60)
@@ -856,7 +861,7 @@ func open_missions(tab := "missions") -> void:
 			var m: Dictionary = ms[i]
 			var rw: Dictionary = m["reward"]
 			var rtxt := ("+%d coins" % int(rw["coins"])) if rw.has("coins") else ("+%d gems" % int(rw["gems"]))
-			var h := _card(list, String(m["text"]), "%d / %d      Reward: %s" % [int(m["p"]), int(m["n"]), rtxt], Color("2f9e6a") if m["done"] else Color("3a4a6a"))
+			var h := _card(list, String(m["text"]), "%d / %d      Reward: %s" % [int(m["p"]), int(m["n"]), rtxt], Color("2f9e6a") if m["done"] else Color("3a4a6a"), "check")
 			(h.get_parent() as Control).mouse_filter = Control.MOUSE_FILTER_PASS
 			if m["claimed"]:
 				UI.label(h, "DONE", 26, Color("8dffb0")).custom_minimum_size = Vector2(170, 60)
@@ -885,7 +890,7 @@ func open_missions(tab := "missions") -> void:
 			var tier := mini(claimed, 2)
 			var goal := float(a["steps"][tier])
 			var val := save.ach_value(id)
-			var h2 := _card(list, "%s  %s" % [a["name"], ["I", "II", "III"][tier]], "%s / %s      Reward: %d gems" % [UI.fmt(minf(val, goal)), UI.fmt(goal), int(a["gems"][tier])], [Color("cd7f32"), Color("c0c0c0"), Color("ffd700")][tier])
+			var h2 := _card(list, "%s  %s" % [a["name"], ["I", "II", "III"][tier]], "%s / %s      Reward: %d gems" % [UI.fmt(minf(val, goal)), UI.fmt(goal), int(a["gems"][tier])], [Color("cd7f32"), Color("c0c0c0"), Color("ffd700")][tier], "trophy")
 			(h2.get_parent() as Control).mouse_filter = Control.MOUSE_FILTER_PASS
 			if claimed >= 3:
 				UI.label(h2, "COMPLETE", 24, Color("8dffb0")).custom_minimum_size = Vector2(170, 60)
@@ -1042,8 +1047,8 @@ func leaderboard_rows() -> Array:
 
 # =============================================================== settings
 func open_settings() -> void:
-	var v := _modal("SETTINGS", Vector2(560, 560))
-	for k in [["sound", "SOUND"], ["music", "MUSIC"], ["haptics", "VIBRATION"]]:
+	var v := _modal("SETTINGS", Vector2(560, 640))
+	for k in [["sound", "SOUND"], ["music", "MUSIC"], ["haptics", "VIBRATION"], ["story_on", "STORY SCENES"]]:
 		var key: String = k[0]
 		var on: bool = save.d[key]
 		UI.button(v, "%s:  %s" % [k[1], "ON" if on else "OFF"], Color("33b249") if on else Color("5b6b85"), func() -> void:
@@ -1134,6 +1139,8 @@ func show_results(r: Dictionary) -> void:
 			game.haptic(30)
 			game.juice.confetti(ic.get_global_rect().get_center(), 25))
 	var stats := "Fibre:  %s / %s kg  (%d%%)%s\nBales placed:  %d     Best combo:  x%d\nYarn bobbins shipped:  %d     Safety incidents:  %d" % [UI.fmt(float(r["kg"])), UI.fmt(float(r["quota"])), int(float(r["kg"]) / maxf(float(r["quota"]), 1.0) * 100.0), "   NEW BEST!" if r.get("new_best", false) else "", int(r["bales"]), int(r["combo"]), int(r["bobbins"]), int(r["safety"])]
+	if int(r.get("sab_total", 0)) > 0:
+		stats += "\nRui's tricks stopped:  %d / %d" % [int(r["sab_caught"]), int(r["sab_total"])]
 	UI.label(v, stats, 24, Color("cfe0ff"))
 	var ch := HBoxContainer.new()
 	ch.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1294,6 +1301,13 @@ func on_reward(tag: String) -> void:
 				c.call()
 		"ingame_boost":
 			game.apply_ingame_boost()
+		"spy":
+			game.spy_shield = true
+			var plv := int(parts[1])
+			var pool := Story.sabotage_pool(plv)
+			var ty: String = pool[randi() % pool.size()]
+			game.dialog.bark("bia_tip", 3.6, "Rui plans to %s! I'll stop his first trick." % Story.trick_name(ty))
+			open_preshift(plv, parts[2] == "1")
 
 func on_reward_failed(tag: String) -> void:
 	if tag == "revive":
@@ -1307,3 +1321,37 @@ func on_reward_failed(tag: String) -> void:
 		return
 	toast("Video not finished - no reward this time")
 
+
+# =============================================================== story / crew
+func open_crew() -> void:
+	var v := _modal("THE CREW OF YARNTOWN", Vector2(1120, 600))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	for who in ["player", "chief", "rui", "boss", "bia"]:
+		var c: Dictionary = StoryData.CAST[who]
+		var col := Color(String(c["color"]))
+		var p := PanelContainer.new()
+		p.add_theme_stylebox_override("panel", UI.style(col.darkened(0.35), 18, 4, col, 4))
+		p.custom_minimum_size = Vector2(200, 330)
+		row.add_child(p)
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 4)
+		p.add_child(cv)
+		var tr := TextureRect.new()
+		tr.texture = game.dialog.portrait(who)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.custom_minimum_size = Vector2(188, 188)
+		cv.add_child(tr)
+		UI.label(cv, String(c["name"]), 24, Color.WHITE)
+		var rl := UI.label(cv, String(c["role"]), 17, Color("e8eefc"), HORIZONTAL_ALIGNMENT_CENTER, 4)
+		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rl.custom_minimum_size = Vector2(188, 0)
+	var act := Story.act_of(int(save.d["unlocked"]))
+	var acts := ["", "Act 1: The New Hire", "Act 2: Rivals", "Act 3: The Saboteur", "Act 4: Showdown"]
+	UI.label(v, "Story so far: %s      Evidence on Rui: %d" % [acts[act], int(save.d.get("evidence", 0))], 22, Color("ffd21a"))
+	var last := String(save.d.get("story_last", ""))
+	if last != "":
+		UI.button(v, "REPLAY LAST SCENE", Color("8a3fd1"), func() -> void: game.replay_scene(last), 24, Vector2(360, 60)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER

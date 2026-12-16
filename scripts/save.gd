@@ -42,6 +42,10 @@ static func defaults() -> Dictionary:
 		"tutorial_done": false,
 		"versus_wins": 0,
 		"stations_seen": 0,
+		"story_seen": {},
+		"story_last": "",
+		"story_on": true,
+		"evidence": 0,
 	}
 
 func load_game(p := PATH) -> void:

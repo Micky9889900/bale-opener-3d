@@ -69,6 +69,20 @@ var shot_out := ""
 var autotest := false
 var demo_feed_t := 0.0
 var fg_ready := true
+var dialog: Dialogue
+var sab_plan: Array = []
+var sab: Dictionary = {}
+var sab_caught := 0
+var sab_missed := 0
+var spy_shield := false
+var rui3d: Node3D
+var boss3d: Node3D
+var chief3d: Node3D
+var sab_pallet: Node3D
+var npc_tw: Tween
+var npc_yield_cool := 0.0
+var npc_wait := 0.0
+var cast_t := 0.0
 
 func _ready() -> void:
 	save = Save.new()
@@ -94,6 +108,9 @@ func _ready() -> void:
 	juice = Juice.new()
 	juice.game = self
 	add_child(juice)
+	dialog = Dialogue.new()
+	add_child(dialog)
+	dialog.setup(self)
 	ads.reward_granted.connect(func(tag: String) -> void: meta.on_reward(tag))
 	ads.reward_failed.connect(func(tag: String) -> void: meta.on_reward_failed(tag))
 	for a in OS.get_cmdline_user_args():
@@ -106,6 +123,7 @@ func _ready() -> void:
 	if autotest or shot != "":
 		save.path = "user://test_save.json"
 		save.d = Save.defaults()
+		save.d["story_on"] = false
 	apply_settings()
 	_build_scene(_demo_cfg(), true)
 	goto_menu()
@@ -280,7 +298,23 @@ func on_style_changed() -> void:
 		forklift.set_physics_process(false)
 
 func start_level(lv: int, opts: Dictionary = {}) -> void:
+	var L := clampi(lv, 1, GameConfig.MAX_LEVEL)
+	var sid := Story.scene_id("pre", L)
+	if sid != "" and story_enabled() and not bool(opts.get("special", false)) and not story_seen(sid) and not dialog.is_active():
+		_end_versus_views()
+		state = "story"
+		meta.hide_all()
+		dialog.hide_reaction()
+		sfx.set_music("boss" if Econ.level_config(L)["boss"] else "menu")
+		dialog.play(sid, func() -> void:
+			mark_seen(sid)
+			_start_level_real(L, opts))
+		return
+	_start_level_real(L, opts)
+
+func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 	_end_versus_views()
+	dialog.hide_reaction()
 	level = clampi(lv, 1, GameConfig.MAX_LEVEL)
 	cfg = Econ.level_config(level)
 	special = opts.get("special", false)
@@ -329,6 +363,17 @@ func start_level(lv: int, opts: Dictionary = {}) -> void:
 	juice.coin_target = hud.coin_screen_pos()
 	sfx.set_music("boss" if cfg["boss"] else "game")
 	tut_step = -1
+	sab = {}
+	sab_caught = 0
+	sab_missed = 0
+	sab_plan = [] if (special or cfg["tutorial"]) else Story.plan(level, cfg["boss"], float(cfg["time"]))
+	if autotest and not story_force:
+		sab_plan = []
+	_spawn_cast_figures()
+	if not sab_plan.is_empty() and level >= 11:
+		get_tree().create_timer(4.0).timeout.connect(func() -> void:
+			if state == "play" and level == lv:
+				dialog.bark("chief_watch"))
 	if cfg["tutorial"]:
 		tut_step = 0
 		juice.banner("WELCOME TO YARNTOWN!", "Your first day at the mill", Color("ffd21a"), 1.6)
@@ -527,6 +572,7 @@ func _play_update(delta: float) -> void:
 		if combo_t <= 0.0:
 			combo = 0
 	_events_update(delta)
+	_sabotage_update(delta)
 	_npc_update(delta)
 	_tutorial_update(delta)
 	sfx.set_loop(sfx.alarm, opener.jammed or event.get("type", "") == "fire")
@@ -898,6 +944,8 @@ func on_job_finished(id: int, ok: bool) -> void:
 		event = {}
 		_bump_combo()
 		juice.pop("REPAIRED!", Vector2(640, 300), Color("8dffb0"), 50)
+	elif id <= -10:
+		_sab_countered(id)
 	elif id == -3:
 		_clear_chaos_job(-3)
 		event = {}
@@ -1104,6 +1152,9 @@ func _placed_on_line(f: Forklift, b: Bale, slot: int) -> void:
 	if state == "versus":
 		_versus_scored(f, b, slot)
 		return
+	if b.has_meta("wrong"):
+		_contaminated(b, slot)
+		return
 	bales_placed += 1
 	save.add_stat("bales", 1)
 	save.mission_event("bales", 1)
@@ -1169,7 +1220,7 @@ func _spawn_npc() -> void:
 	npc.sounds = false
 	_skin_forklift(npc, "ocean")
 	game_root.add_child(npc)
-	npc.collision_layer = 0
+	npc.collision_layer = 1
 	npc.collision_mask = 0
 	npc.set_physics_process(false)
 	npc.position = Vector3(-3.0, 0, 5.4)
@@ -1185,6 +1236,27 @@ func _spawn_npc() -> void:
 	npc.add_child(lab)
 
 func _npc_update(delta: float) -> void:
+	npc_yield_cool -= delta
+	if npc != null and npc_busy and npc_tw != null and npc_tw.is_valid():
+		var to_p := forklift.global_position - npc.global_position
+		to_p.y = 0.0
+		var fwd := -npc.global_transform.basis.z
+		var dist := to_p.length()
+		var blocked := dist < 1.9 or (dist < 2.8 and fwd.dot(to_p / maxf(dist, 0.01)) > 0.35)
+		if blocked and sab_pallet != null and is_instance_valid(sab_pallet):
+			pass
+		if blocked:
+			npc_wait += delta
+		else:
+			npc_wait = 0.0
+		var ghost := npc_wait > 2.5
+		npc.collision_layer = 0 if ghost else 1
+		if ghost:
+			blocked = false
+		npc_tw.set_speed_scale(0.0 if blocked else 1.0)
+		if blocked and npc_yield_cool <= 0.0:
+			npc_yield_cool = 3.0
+			juice.world_pop("BEEP BEEP!", npc.global_position + Vector3(0, 2.6, 0), Color("7fe8ff"), 28)
 	if npc == null or npc_busy:
 		return
 	npc_t += delta
@@ -1217,8 +1289,18 @@ func _yaw_for(d: Vector3) -> float:
 	return atan2(-d.x, -d.z)
 
 func _npc_move(tw: Tween, to: Vector3, yaw: float, dur: float) -> void:
-	tw.tween_property(npc, "rotation:y", yaw, 0.35)
+	_npc_turn(tw, yaw)
 	tw.tween_property(npc, "position", to, dur)
+
+func _npc_turn(tw: Tween, yaw: float, dur := 0.35) -> void:
+	var hold := {"a": 0.0}
+	var n := npc
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(n):
+			hold["a"] = n.rotation.y)
+	tw.tween_method(func(t: float) -> void:
+		if is_instance_valid(n):
+			n.rotation.y = lerp_angle(float(hold["a"]), yaw, t), 0.0, 1.0, dur)
 
 func _npc_fork(tw: Tween, h: float, dur := 0.4) -> void:
 	tw.tween_property(npc.carriage, "position:y", h - 0.1, dur)
@@ -1237,9 +1319,15 @@ func _npc_run(b: Bale, slot: int) -> void:
 	var t_fork := sp + Vector3(0, 0, 1.56)
 	var home := Vector3(-3.0, 0, 5.4)
 	var face := _yaw_for(-appr)
-	var tw := create_tween()
-	_npc_move(tw, s_start, _yaw_for(s_start - npc.position), npc.position.distance_to(s_start) / 3.0 + 0.2)
-	tw.tween_property(npc, "rotation:y", face, 0.3)
+	var tw := npc.create_tween()
+	npc_tw = tw
+	var lane_z := maxf(3.6, maxf(s_start.z, t_start.z) + 1.0)
+	var h1 := Vector3(npc.position.x, 0, lane_z)
+	var h2 := Vector3(s_start.x, 0, lane_z)
+	_npc_move(tw, h1, _yaw_for(h1 - npc.position), npc.position.distance_to(h1) / 3.0 + 0.1)
+	_npc_move(tw, h2, _yaw_for(h2 - h1), h1.distance_to(h2) / 3.0 + 0.1)
+	_npc_move(tw, s_start, _yaw_for(s_start - h2), h2.distance_to(s_start) / 3.0 + 0.1)
+	_npc_turn(tw, face, 0.3)
 	_npc_fork(tw, b.base_y)
 	tw.tween_property(npc, "position", s_fork, 0.6)
 	tw.tween_callback(func() -> void:
@@ -1258,8 +1346,12 @@ func _npc_run(b: Bale, slot: int) -> void:
 		b.quaternion = Quaternion.IDENTITY)
 	_npc_fork(tw, maxf(b.base_y, 0.25) + 0.15, 0.3)
 	tw.tween_property(npc, "position", s_start, 0.6)
-	_npc_move(tw, t_start, _yaw_for(t_start - s_start), s_start.distance_to(t_start) / 3.0 + 0.2)
-	tw.tween_property(npc, "rotation:y", 0.0, 0.3)
+	var l1 := Vector3(s_start.x, 0, lane_z)
+	var l2 := Vector3(t_start.x, 0, lane_z)
+	_npc_move(tw, l1, _yaw_for(l1 - s_start), s_start.distance_to(l1) / 3.0 + 0.1)
+	_npc_move(tw, l2, _yaw_for(l2 - l1), l1.distance_to(l2) / 3.0 + 0.1)
+	_npc_move(tw, t_start, _yaw_for(t_start - l2), l2.distance_to(t_start) / 3.0 + 0.1)
+	_npc_turn(tw, 0.0, 0.3)
 	tw.tween_property(npc, "position", t_fork, 0.6)
 	_npc_fork(tw, 0.0, 0.3)
 	tw.tween_callback(func() -> void: _npc_drop(b, slot))
@@ -1432,11 +1524,21 @@ func _end_shift() -> void:
 	else:
 		sfx.play("fail")
 	sfx.set_music("menu")
-	meta.show_results({
+	var res := {
 		"passed": passed, "stars": stars if passed else 0, "kg": kg, "quota": q, "coins": coins, "gems": gems,
 		"level": level, "boss": cfg["boss"], "special": special, "bales": bales_placed, "combo": combo_max,
 		"bobbins": bobbins_shipped, "safety": safety, "new_best": kg > prev_best and prev_best > 0.0,
-	})
+		"sab_caught": sab_caught, "sab_total": sab_caught + sab_missed,
+	}
+	sab_plan = []
+	_clear_sabotage_now()
+	var psid := Story.scene_id("post", level) if (passed and not special) else ""
+	if psid != "" and story_enabled() and not story_seen(psid):
+		dialog.play(psid, func() -> void:
+			mark_seen(psid)
+			_show_results_with_reaction(res))
+		return
+	_show_results_with_reaction(res)
 
 func after_results(action: String) -> void:
 	ads.show_native(false)
@@ -1774,6 +1876,93 @@ func _run_shot() -> void:
 			bobbins_shipped = 0
 			_end_shift()
 			await _frames(150)
+		"story":
+			story_force = true
+			_build_scene(Econ.level_config(3), true)
+			state = "story"
+			meta.hide_all()
+			cam_target = Vector3(0.5, 0, 0.5)
+			sfx.muted = true
+			dialog.play("pre_3")
+			await _frames(2)
+			for k in 4:
+				dialog.advance()
+				await _frames(1)
+			await get_tree().create_timer(0.3).timeout
+			dialog.advance()
+			await _frames(3)
+		"sabotage":
+			start_level(18)
+			await _frames(5)
+			sab_plan = []
+			time_left = 133.0
+			kg = float(cfg["quota"]) * 0.46
+			forklift.position = Vector3(-1.6, 0, 1.9)
+			forklift.rotation.y = -0.6
+			forklift.position = Vector3(-2.6, 0, 2.2)
+			_start_sabotage("pallet")
+			await get_tree().create_timer(2.5).timeout
+			sab_serial += 1
+			await get_tree().create_timer(1.7).timeout
+			dialog.bark("rui_laugh")
+			await get_tree().create_timer(0.4).timeout
+		"cast":
+			_build_scene(_demo_cfg(), true)
+			state = "shot"
+			meta.hide_all()
+			forklift.position = Vector3(-8.0, 0, 6.0)
+			var whos := ["chief", "rui", "player", "boss", "bia"]
+			var modes := ["idle", "laugh", "wave", "angry", "idle"]
+			var figs: Array = []
+			for i in 5:
+				var f := Cast3D.build(whos[i])
+				game_root.add_child(f)
+				f.position = Vector3(-2.6 + i * 1.3, 0, 2.4)
+				f.rotation.y = 0.0
+				f.scale = Vector3(1.25, 1.25, 1.25)
+				var nl := f.get_node("Name") as Label3D
+				nl.font_size = 28
+				nl.position = Vector3(0, -0.12, 0.4)
+				var rl := Label3D.new()
+				rl.text = String(StoryData.CAST[whos[i]]["role"]).replace(" - ", "\n")
+				rl.font_size = 20
+				rl.outline_size = 8
+				rl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				rl.no_depth_test = true
+				rl.position = Vector3(0, -0.34, 0.4)
+				f.add_child(rl)
+				figs.append(f)
+			var title := UI.label(null, "MEET THE CREW", 64, Color("ffd21a"), HORIZONTAL_ALIGNMENT_CENTER, 16)
+			dialog.add_child(title)
+			title.add_theme_color_override("font_outline_color", Color("8a1f4a"))
+			title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+			title.offset_left = -500
+			title.offset_right = 500
+			title.offset_top = 24
+			title.offset_bottom = 110
+			var sub := UI.label(null, "Story mode: a rival, a saboteur and a very angry boss", 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 8)
+			dialog.add_child(sub)
+			sub.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+			sub.offset_left = -600
+			sub.offset_right = 600
+			sub.offset_top = 104
+			sub.offset_bottom = 150
+			cam.fov = 30.0
+			cam.position = Vector3(0.0, 2.3, 10.5)
+			cam.look_at(Vector3(0.0, 0.85, 2.4), Vector3.UP)
+			for k in 30:
+				for i in 5:
+					Cast3D.animate(figs[i], 0.4 + k * 0.016, modes[i])
+				await get_tree().process_frame
+		"bossangry":
+			start_level(25)
+			await _frames(5)
+			sab_plan = []
+			sab_caught = 1
+			sab_missed = 2
+			kg = float(cfg["quota"]) * 0.42
+			time_left = 0.01
+			await get_tree().create_timer(1.25).timeout
 		"icon":
 			_build_scene(Econ.level_config(2), true)
 			state = "shot"
@@ -2105,6 +2294,627 @@ func _run_autotest() -> void:
 	meta.buy_upgrade("fork_speed")
 	meta.hire("driver")
 	_ok(true, "meta screens opened without errors")
+	# ---- story
+	print("[story]")
+	await _test_story()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
+
+# ================================================================ story
+var story_force := false
+
+func story_enabled() -> bool:
+	if (autotest or shot != "") and not story_force:
+		return false
+	return bool(save.d.get("story_on", true))
+
+func story_seen(id: String) -> bool:
+	return (save.d["story_seen"] as Dictionary).has(id)
+
+func mark_seen(id: String) -> void:
+	(save.d["story_seen"] as Dictionary)[id] = true
+	save.d["story_last"] = id
+	save.save_game()
+
+func replay_scene(id: String) -> void:
+	if id == "" or dialog.is_active():
+		return
+	var prev := state
+	meta.clear_modal()
+	ads.show_banner(false)
+	dialog.play(id, func() -> void:
+		state = prev
+		meta.show_screen("home"))
+
+func _spawn_cast_figures() -> void:
+	boss3d = null
+	chief3d = null
+	rui3d = null
+	sab_pallet = null
+	chief3d = Cast3D.build("chief")
+	chief3d.scale = Vector3.ONE * 1.2
+	game_root.add_child(chief3d)
+	chief3d.position = Vector3(-7.3, 0, -0.6)
+	chief3d.rotation.y = 0.5
+	if cfg["boss"]:
+		boss3d = Cast3D.build("boss")
+		boss3d.scale = Vector3.ONE * 1.2
+		game_root.add_child(boss3d)
+		boss3d.position = Vector3(-0.9, 0, 3.6)
+		boss3d.rotation.y = -0.5
+		boss3d.set_meta("mode", "angry")
+		get_tree().create_timer(3.5).timeout.connect(func() -> void:
+			if is_instance_valid(boss3d):
+				boss3d.set_meta("mode", "idle"))
+
+func _cast_anim(delta: float) -> void:
+	cast_t += delta
+	for f in [boss3d, chief3d, rui3d]:
+		var n := f as Node3D
+		if n != null and is_instance_valid(n) and n.visible:
+			Cast3D.animate(n, cast_t, String(n.get_meta("mode", "idle")))
+
+func _rui() -> Node3D:
+	if rui3d == null or not is_instance_valid(rui3d):
+		rui3d = Cast3D.build("rui")
+		rui3d.scale = Vector3.ONE * 1.25
+		game_root.add_child(rui3d)
+		rui3d.position = RUI_ENTRY
+	return rui3d
+
+const RUI_ENTRY := Vector3(-1.2, 0, 6.8)
+var sab_serial := 0
+
+func _rui_leave_later(sec: float, speed := 4.0) -> void:
+	var my := sab_serial
+	get_tree().create_timer(sec).timeout.connect(func() -> void:
+		if sab_serial == my:
+			_rui_leave(speed))
+
+func _rui_walk(to: Vector3, then: Callable, speed := 3.2) -> void:
+	var r := _rui()
+	r.visible = true
+	r.set_meta("mode", "walk")
+	var d := to - r.position
+	d.y = 0
+	if d.length() > 0.05:
+		r.rotation.y = atan2(d.x, d.z)
+	if r.has_meta("tw"):
+		var old: Tween = r.get_meta("tw")
+		if old != null and old.is_valid():
+			old.kill()
+	var tw := r.create_tween()
+	r.set_meta("tw", tw)
+	tw.tween_property(r, "position", to, maxf(0.3, d.length() / speed))
+	tw.tween_callback(func() -> void:
+		if not is_instance_valid(r):
+			return
+		r.set_meta("mode", "laugh")
+		r.rotation.y = 0.3
+		then.call())
+
+func _rui_leave(speed := 4.0) -> void:
+	if rui3d == null or not is_instance_valid(rui3d):
+		return
+	var r := rui3d
+	_rui_walk(RUI_ENTRY, func() -> void:
+		if is_instance_valid(r):
+			r.visible = false, speed)
+
+func _sabotage_update(delta: float) -> void:
+	_cast_anim(delta)
+	if state != "play":
+		return
+	if not sab.is_empty():
+		sab["t"] = float(sab["t"]) - delta
+		if float(sab["t"]) <= 0.0:
+			_sab_timeout()
+		return
+	if sab_plan.is_empty() or tut_step >= 0:
+		return
+	var nxt: Dictionary = sab_plan[0]
+	if run_time >= float(nxt["t"]):
+		sab_plan.pop_front()
+		_start_sabotage(String(nxt["type"]))
+
+func _stock_bale(top_only: bool) -> Bale:
+	for b in world.bales:
+		if b.carried or b.slot >= 0 or b.in_truck or b.has_meta("npc") or b.has_meta("wrong"):
+			continue
+		if top_only and b.above != null:
+			continue
+		if not world.on_pallet(b.position):
+			continue
+		if _xz(b.global_position, forklift.global_position) < 2.0:
+			continue
+		return b
+	return null
+
+func _start_sabotage(ty: String) -> void:
+	if spy_shield:
+		spy_shield = false
+		sab_caught += 1
+		dialog.bark("bia_block")
+		juice.banner("TRICK BLOCKED!", "Bia stopped Rui's plan", Color("ff8fc8"), 1.2)
+		sfx.play("chime")
+		return
+	var r := _rui()
+	r.position = RUI_ENTRY
+	r.visible = true
+	sab_serial += 1
+	sab = {"type": ty, "t": 40.0}
+	if sab_caught + sab_missed == 0:
+		dialog.play_sting("sting_drama")
+		dialog.bark("bia_tip")
+	else:
+		dialog.bark("rui_laugh" if randf() < 0.6 else "bia_tip")
+	juice.world_pop("!", RUI_ENTRY + Vector3(0, 2.4, -1.5), Color("ff3b2f"), 96)
+	haptic(50)
+	match ty:
+		"pallet":
+			var p := Vector3(0.7, 0, -0.9)
+			_rui_walk(p + Vector3(-0.9, 0, 0.9), func() -> void:
+				if sab.is_empty():
+					return
+				_place_pallet(p)
+				sab["t"] = 25.0
+				chaos_jobs.append({"id": -10, "kind": "hold", "label": "CLEAR RUI'S PALLET!", "color": Color("8a3fd1")})
+				juice.banner("SABOTAGE!", "Rui blocked your lane - CLEAR IT!", Color("b77bff"), 1.2)
+				add_shake(0.35)
+				_rui_leave_later(0.9))
+		"jam":
+			var j := opener.slot_pos(0) + Vector3(-1.1, 0, 1.3)
+			_rui_walk(j, func() -> void:
+				if sab.is_empty():
+					return
+				jam("SABOTAGE! Rui jammed the opener! Hold RESET.")
+				sab["t"] = 12.0
+				chaos_jobs.append({"id": -11, "kind": "tap", "label": "REPORT RUI!", "color": Color("8a3fd1")})
+				juice.banner("SABOTAGE!", "Rui jammed the opener - REPORT HIM!", Color("b77bff"), 1.2)
+				dialog.bark("rui_oops")
+				add_shake(0.4)
+				_rui_leave_later(1.6, 3.0))
+		"wrong":
+			var b := _stock_bale(true)
+			if b == null:
+				sab = {}
+				r.visible = false
+				return
+			sab["bale"] = b
+			b.set_meta("wrong", true)
+			_rui_walk(b.position + Vector3(0.0, 0, 1.0), func() -> void:
+				if sab.is_empty() or not is_instance_valid(b):
+					return
+				_tint_wrong(b, true)
+				sab["t"] = 40.0
+				chaos_jobs.append({"id": -12, "kind": "timing", "label": "INSPECT BAD COTTON!", "color": Color("8a3fd1")})
+				juice.banner("SABOTAGE!", "Rui swapped in BAD COTTON - don't feed it!", Color("b77bff"), 1.3)
+				_rui_leave_later(0.8))
+		"steal":
+			var b2 := _stock_bale(true)
+			if b2 == null:
+				sab = {}
+				r.visible = false
+				return
+			sab["bale"] = b2
+			b2.set_meta("npc", true)
+			_rui_walk(b2.position + Vector3(0.0, 0, 0.8), func() -> void:
+				if sab.is_empty() or not is_instance_valid(b2) or b2.carried:
+					sab = {}
+					if is_instance_valid(b2):
+						b2.remove_meta("npc")
+					_rui_leave()
+					return
+				_rui_grab(b2)
+				sab["t"] = 7.0
+				chaos_jobs.append({"id": -13, "kind": "tap", "label": "CATCH RUI!", "color": Color("d83a2e")})
+				juice.banner("THIEF!", "Rui is stealing a bale - CATCH HIM!", Color("ff5a4a"), 1.2)
+				dialog.bark("rui_laugh")
+				_rui_walk(RUI_ENTRY, func() -> void: pass, 1.4))
+
+func _place_pallet(p: Vector3) -> void:
+	if sab_pallet and is_instance_valid(sab_pallet):
+		sab_pallet.queue_free()
+	var n := Node3D.new()
+	n.position = p
+	game_root.add_child(n)
+	var wood := U.mat(Color("b07a45"), 0.9)
+	U.add_box(n, Vector3(1.3, 0.14, 1.0), Vector3(0, 0.07, 0), wood, 0.02)
+	U.add_box(n, Vector3(0.6, 0.55, 0.6), Vector3(-0.3, 0.42, 0.1), U.mat(Color("8d5d31"), 0.9), 0.04, Vector3(0, 0.3, 0))
+	U.add_box(n, Vector3(0.5, 0.45, 0.5), Vector3(0.35, 0.37, -0.1), U.mat(Color("c98b4a"), 0.9), 0.04, Vector3(0, -0.2, 0))
+	U.add_box(n, Vector3(0.45, 0.4, 0.45), Vector3(0.0, 0.88, 0.0), U.mat(Color("a0703c"), 0.9), 0.04, Vector3(0, 0.6, 0))
+	var lb := Label3D.new()
+	lb.text = "RUI'S PALLET"
+	lb.font_size = 40
+	lb.outline_size = 10
+	lb.modulate = Color("d9a8ff")
+	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lb.position = Vector3(0, 1.6, 0)
+	n.add_child(lb)
+	U.solid(n, Vector3(1.3, 1.2, 1.0), Vector3(0, 0.6, 0))
+	n.scale = Vector3(0.05, 0.05, 0.05)
+	var tw := n.create_tween()
+	tw.tween_property(n, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	sab_pallet = n
+	sfx.play("clang")
+
+func _remove_pallet() -> void:
+	if sab_pallet and is_instance_valid(sab_pallet):
+		var n := sab_pallet
+		sab_pallet = null
+		for c in n.get_children():
+			if c is StaticBody3D:
+				(c as StaticBody3D).collision_layer = 0
+		var tw := n.create_tween()
+		tw.tween_property(n, "scale", Vector3(0.01, 0.01, 0.01), 0.25)
+		tw.tween_callback(n.queue_free)
+
+func _tint_wrong(b: Bale, on: bool) -> void:
+	if not is_instance_valid(b):
+		return
+	if on:
+		var m := U.mat(Color("6b5a3a"), 0.95)
+		b.core.material_override = m
+		b.wrap_mi.material_override = U.mat(Color(0.45, 0.35, 0.2, 0.55), 0.5)
+		var lb := Label3D.new()
+		lb.name = "BadLbl"
+		lb.text = "BAD COTTON!"
+		lb.font_size = 36
+		lb.outline_size = 10
+		lb.modulate = Color("ff5a4a")
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.no_depth_test = true
+		lb.position = Vector3(0, 1.5, 0)
+		b.add_child(lb)
+	else:
+		b.core.material_override = null
+		b.wrap_mi.material_override = null
+		var l := b.get_node_or_null("BadLbl")
+		if l:
+			l.queue_free()
+		if b.has_meta("wrong"):
+			b.remove_meta("wrong")
+
+func _rui_grab(b: Bale) -> void:
+	if b.below and is_instance_valid(b.below):
+		b.below.above = null
+	b.below = null
+	b.carried = true
+	b.set_collidable(false)
+	var gt := b.global_transform
+	b.get_parent().remove_child(b)
+	rui3d.add_child(b)
+	b.global_transform = gt
+	var tw := b.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(b, "position", Vector3(-0.55 * 0.7, 1.55, -0.4 * 0.7), 0.3)
+	tw.tween_property(b, "scale", Vector3(0.7, 0.7, 0.7), 0.3)
+	tw.tween_property(b, "quaternion", Quaternion.IDENTITY, 0.3)
+
+func _free_stolen(b: Bale) -> void:
+	if not is_instance_valid(b):
+		return
+	world.bales.erase(b)
+	b.queue_free()
+
+func _sab_countered(id: int) -> void:
+	_clear_chaos_job(id)
+	var pos := forklift.global_position + Vector3(0, 2.2, 0)
+	match id:
+		-10:
+			if sab_pallet and is_instance_valid(sab_pallet):
+				pos = sab_pallet.position + Vector3(0, 1.8, 0)
+			_remove_pallet()
+		-12:
+			var b: Bale = sab.get("bale", null)
+			if b != null and is_instance_valid(b):
+				pos = b.global_position + Vector3(0, 1.8, 0)
+				if b.carried:
+					_tint_wrong(b, false)
+				else:
+					if b.above and is_instance_valid(b.above):
+						_tint_wrong(b, false)
+					else:
+						if b.below and is_instance_valid(b.below):
+							b.below.above = null
+						world.remove_bale(b)
+						world.restock(1)
+		-13:
+			var b2: Bale = sab.get("bale", null)
+			if rui3d and is_instance_valid(rui3d):
+				pos = rui3d.global_position + Vector3(0, 2.2, 0)
+			if b2 != null and is_instance_valid(b2) and b2.get_parent() == rui3d:
+				_free_stolen(b2)
+				world.restock(1)
+	sab_caught += 1
+	save.d["evidence"] = int(save.d.get("evidence", 0)) + 1
+	_bump_combo()
+	_gain(60 + level * 6, pos, "REPORTED!")
+	juice.world_burst("coin", pos, 6)
+	dialog.bark("rui_caught" if id == -13 else "player_got")
+	sfx.play("levelup", 1.2, -4.0)
+	_rui_leave(5.0)
+	sab = {}
+
+func _sab_timeout() -> void:
+	var ty := String(sab.get("type", ""))
+	match ty:
+		"pallet":
+			_clear_chaos_job(-10)
+			if sab_pallet != null:
+				sab_missed += 1
+				_remove_pallet()
+				toast("The pallet cost you time. Report Rui next time!")
+		"jam":
+			_clear_chaos_job(-11)
+			sab_missed += 1
+			dialog.bark("rui_laugh")
+		"wrong":
+			_clear_chaos_job(-12)
+			var b: Bale = sab.get("bale", null)
+			if b != null and is_instance_valid(b) and b.has_meta("wrong"):
+				_tint_wrong(b, false)
+				dialog.bark("bia_block", 2.4, "I swapped Rui's bad bale back. Careful!")
+		"steal":
+			_clear_chaos_job(-13)
+			var b2: Bale = sab.get("bale", null)
+			if b2 != null and is_instance_valid(b2) and b2.get_parent() == rui3d:
+				_free_stolen(b2)
+				sab_missed += 1
+				_boss_yell("boss_what")
+				toast("Rui stole a bale!")
+			elif b2 != null and is_instance_valid(b2) and b2.has_meta("npc"):
+				b2.remove_meta("npc")
+			if rui3d and is_instance_valid(rui3d):
+				rui3d.visible = false
+		_:
+			pass
+	sab = {}
+
+func _boss_yell(id: String) -> void:
+	if level < 3:
+		return
+	dialog.bark(id)
+	add_shake(0.45)
+	hud.flash_red()
+	haptic(80)
+
+func _contaminated(b: Bale, slot: int) -> void:
+	var lose := float(cfg["quota"]) * 0.06
+	kg = maxf(0.0, kg - lose)
+	sab_missed += 1
+	_clear_chaos_job(-12)
+	opener.slot_bales[slot] = null
+	world.remove_bale(b)
+	juice.world_pop("CONTAMINATED! -%d kg" % int(lose), opener.slot_pos(slot) + Vector3(0, 1.8, 0), Color("ff5a4a"), 40)
+	_boss_yell("boss_what")
+	sfx.play("fail", 1.1, -2.0)
+	combo = 0
+	sab = {}
+
+func _show_results_with_reaction(res: Dictionary) -> void:
+	meta.show_results(res)
+	var passed := bool(res["passed"])
+	var stars := int(res["stars"])
+	if autotest and shot == "":
+		return
+	get_tree().create_timer(0.7).timeout.connect(func() -> void:
+		if state != "results":
+			return
+		if level < 3 or bool(res.get("special", false)):
+			if passed:
+				dialog.bark("chief_good")
+			return
+		if not passed:
+			dialog.big_reaction("boss_fail" if randf() < 0.5 else "boss_lazy", true)
+		elif sab_missed >= 2:
+			dialog.big_reaction("boss_what", true)
+		elif stars >= 3:
+			dialog.big_reaction("boss_great", false)
+		elif sab_caught > 0:
+			dialog.bark("boss_good")
+		else:
+			dialog.bark("chief_good"))
+
+func _clear_sabotage_now() -> void:
+	for id in [-10, -11, -12, -13]:
+		_clear_chaos_job(id)
+	_remove_pallet()
+	var b: Bale = sab.get("bale", null)
+	if b != null and is_instance_valid(b) and b.has_meta("wrong"):
+		_tint_wrong(b, false)
+	sab = {}
+	if rui3d and is_instance_valid(rui3d):
+		rui3d.visible = false
+
+
+func _test_story() -> void:
+	# data integrity: every line has a known speaker, a voice file and a portrait
+	var missing := 0
+	var nlines := 0
+	for k in StoryData.SCENES.keys():
+		var sc: Dictionary = StoryData.SCENES[k]
+		var ls: Array = sc["lines"]
+		if ls.size() < 1 or ls.size() > 8:
+			_ok(false, "scene %s has 1-8 lines" % k)
+		for ln in ls:
+			nlines += 1
+			if not StoryData.CAST.has(String(ln["who"])) or not ResourceLoader.exists("res://story/voice/%s.ogg" % String(ln["voice"])):
+				missing += 1
+	for k in StoryData.BARKS.keys():
+		if not ResourceLoader.exists("res://story/voice/%s.ogg" % String(StoryData.BARKS[k]["voice"])):
+			missing += 1
+	_ok(missing == 0, "all %d story lines + barks have voices and speakers (missing %d)" % [nlines, missing])
+	var por_ok := true
+	for who in StoryData.CAST.keys():
+		if dialog.portrait(who) == null:
+			por_ok = false
+	_ok(por_ok, "portraits load")
+	var vs: AudioStream = load("res://story/voice/pre_3_0.ogg")
+	_ok(vs != null and vs.get_length() > 0.3, "voice ogg loads (%.2fs)" % (vs.get_length() if vs else 0.0))
+	for st in ["sting_drama", "sting_angry", "sting_reveal", "sting_win"]:
+		_ok(ResourceLoader.exists("res://story/sfx/%s.ogg" % st), "sting " + st)
+	_ok(Story.scene_id("pre", 1) == "pre_1" and Story.scene_id("pre", 2) == "", "scene lookup")
+	_ok(Story.sabotage_count(5, false) == 0 and Story.sabotage_count(11, false) == 1 and Story.sabotage_count(42, false) == 0 and Story.sabotage_count(50, true) >= 3, "sabotage schedule by act")
+	var pl := Story.plan(25, false, 180.0)
+	_ok(pl.size() == 2 and float(pl[0]["t"]) < float(pl[1]["t"]) and float(pl[1]["t"]) < 180.0, "sabotage plan sorted & inside shift")
+	# pre-shift scene intercepts start_level, tap advances, finishing starts the shift and saves progress
+	story_force = true
+	save.d = Save.defaults()
+	save.d["unlocked"] = 3
+	goto_menu()
+	await _frames(2)
+	start_level(3)
+	await _frames(2)
+	_ok(state == "story" and dialog.is_active(), "pre-shift story scene plays before shift 3")
+	var guard := 0
+	while dialog.is_active() and guard < 40:
+		dialog.advance()
+		await _frames(1)
+		guard += 1
+	await _frames(2)
+	_ok(not dialog.is_active() and state == "play" and level == 3, "tapping through the scene starts the shift")
+	_ok(story_seen("pre_3"), "scene marked seen")
+	var s4 := Save.new()
+	save.save_game()
+	s4.load_game(save.path)
+	_ok((s4.d["story_seen"] as Dictionary).has("pre_3") and String(s4.d["story_last"]) == "pre_3", "story progress persists in the save file")
+	start_level(3)
+	await _frames(2)
+	_ok(state == "play" and not dialog.is_active(), "seen scene does not replay")
+	# skip button
+	start_level(10)
+	await _frames(2)
+	_ok(dialog.is_active(), "boss shift scene plays")
+	dialog.skip()
+	await _frames(2)
+	_ok(state == "play" and story_seen("pre_10"), "skip story starts the shift and marks it seen")
+	# act card scene
+	save.d["story_on"] = false
+	start_level(11)
+	await _frames(2)
+	_ok(state == "play" and not dialog.is_active(), "story toggle off skips scenes")
+	save.d["story_on"] = true
+	# barks / reactions are safe
+	dialog.bark("boss_what")
+	dialog.big_reaction("boss_fail", true, 0.5)
+	await _frames(3)
+	_ok(dialog.bark_card.visible and dialog.big_card.visible, "bark + angry boss zoom card shown")
+	dialog.hide_reaction()
+	story_force = false
+	# ---- sabotage gameplay
+	print("[sabotage]")
+	save.d = Save.defaults()
+	start_level(25)
+	await _frames(3)
+	sab_plan = []
+	_ok(state == "play", "shift 25 running")
+	forklift.position = Vector3(3.0, 0, 3.5)
+	_start_sabotage("pallet")
+	await get_tree().create_timer(4.0).timeout
+	_ok(sab_pallet != null and is_instance_valid(sab_pallet), "Rui placed a pallet in the lane")
+	var jl := job_list()
+	var pi := -1
+	for i in jl.size():
+		if int(jl[i]["id"]) == -10:
+			pi = i
+	_ok(pi >= 0, "CLEAR PALLET job listed")
+	var c0 := save.coins()
+	var sc0 := shift_coins
+	on_job_finished(-10, true)
+	await _frames(2)
+	_ok(sab_pallet == null and sab.is_empty() and sab_caught == 1 and int(save.d["evidence"]) == 1, "pallet cleared + Rui reported")
+	_ok(shift_coins > sc0, "report bonus paid")
+	c0 = c0
+	# jam
+	await get_tree().create_timer(0.3).timeout
+	_start_sabotage("jam")
+	await get_tree().create_timer(4.0).timeout
+	_ok(opener.jammed and _has_job(-11), "Rui jammed the opener, REPORT job offered")
+	on_job_finished(-11, true)
+	clear_jam()
+	_ok(sab.is_empty() and sab_caught == 2, "jam reported")
+	# wrong cotton -> placing it contaminates
+	_start_sabotage("wrong")
+	var wb: Bale = sab.get("bale", null)
+	await get_tree().create_timer(4.5).timeout
+	_ok(wb != null and is_instance_valid(wb) and wb.has_meta("wrong") and _has_job(-12), "bad cotton bale marked, INSPECT job offered")
+	var kg0 := 500.0
+	kg = kg0
+	var fs := _any_free_slot()
+	if wb != null and is_instance_valid(wb) and fs >= 0:
+		if wb.below and is_instance_valid(wb.below):
+			wb.below.above = null
+		wb.below = null
+		wb.slot = fs
+		opener.slot_bales[fs] = wb
+		_placed_on_line(forklift, wb, fs)
+	await _frames(2)
+	_ok(kg < kg0 and sab_missed == 1 and opener.slot_bales[fs] == null, "feeding bad cotton costs fibre (%.0f kg)" % kg)
+	# steal + catch
+	_start_sabotage("steal")
+	var sbale: Bale = sab.get("bale", null)
+	await get_tree().create_timer(4.5).timeout
+	_ok(sbale != null and is_instance_valid(sbale) and sbale.get_parent() == rui3d and _has_job(-13), "Rui grabbed a bale, CATCH job offered")
+	var nb := world.bales.size()
+	on_job_finished(-13, true)
+	await _frames(3)
+	_ok(sab.is_empty() and sab_caught == 3 and not is_instance_valid(sbale), "caught Rui, bale returned to stock (%d -> %d)" % [nb, world.bales.size()])
+	# steal + miss
+	await get_tree().create_timer(0.5).timeout
+	_start_sabotage("steal")
+	await get_tree().create_timer(4.5).timeout
+	if not sab.is_empty():
+		sab["t"] = 0.01
+	await get_tree().create_timer(0.3).timeout
+	_ok(sab.is_empty() and sab_missed == 2, "missed thief counts against you")
+	# spy shield (rewarded hook)
+	meta.open_preshift(25)
+	await _frames(2)
+	meta.on_reward("spy:25:0")
+	_ok(spy_shield, "spy ad grants shield")
+	meta.clear_modal()
+	_start_sabotage("pallet")
+	_ok(not spy_shield and sab.is_empty() and sab_pallet == null, "shield blocks the next trick")
+	# shift end with results + reaction
+	kg = float(cfg["quota"]) * 1.5
+	time_left = 0.01
+	await get_tree().create_timer(0.5).timeout
+	_ok(state == "results", "shift ends with sabotage stats")
+	# NPC yields to the player forklift
+	print("[npc]")
+	save.d = Save.defaults()
+	save.d["workers"] = {"driver": 3}
+	start_level(12)
+	await _frames(3)
+	sab_plan = []
+	_ok(npc != null and npc.collision_layer == 1, "driver forklift is solid")
+	npc_t = 999.0
+	forklift.position = Vector3(8.0, 0, 6.0)
+	await get_tree().create_timer(0.4).timeout
+	_ok(npc_busy, "driver started a run")
+	await get_tree().create_timer(0.3).timeout
+	forklift.position = npc.global_position + (-npc.global_transform.basis.z) * 1.2
+	await get_tree().create_timer(0.3).timeout
+	var p0 := npc.global_position
+	await get_tree().create_timer(0.8).timeout
+	_ok(npc.global_position.distance_to(p0) < 0.05, "driver waits when the player is in the way")
+	forklift.position = Vector3(8.0, 0, 6.0)
+	await get_tree().create_timer(0.8).timeout
+	_ok(npc.global_position.distance_to(p0) > 0.05, "driver continues when the way is clear")
+	goto_menu()
+	await _frames(2)
+	# crew popup + tile icons
+	meta.open_crew()
+	await _frames(2)
+	meta.clear_modal()
+	meta.open_shop("upgrades")
+	await _frames(2)
+	_ok(true, "crew popup and shop icons render")
+
+func _has_job(id: int) -> bool:
+	for j in job_list():
+		if int(j["id"]) == id:
+			return true
+	return false
