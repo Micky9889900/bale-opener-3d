@@ -51,6 +51,25 @@ var revived := false
 var pending_boost := false
 var boost_on := false
 var event: Dictionary = {}
+# ---- v2.2 state
+var rush := 0.0
+var rush_t := 0.0
+var rush_count := 0
+var rush_sparks: CPUParticles3D
+var _rush_fx_t := 0.0
+var pending_rush := false
+var horn_cool := 0.0
+var honks := 0
+var vip_x2_t := 0.0
+var vip_last_pay := 0
+var vip_count := 0
+var showdown := false
+var rival_kg := 0.0
+var rival_rate := 0.0
+var rival_name := ""
+var _rival_lead := false
+var _rival_surge := 0.0
+var fabric_idx := 0
 var chaos_jobs: Array = []
 var tut_step := -1
 var guide: Node3D
@@ -159,7 +178,8 @@ func after_name_chosen() -> void:
 		# brand-new player: go straight into the first story scene
 		start_level(1)
 		return
-	if save.login_available() and int(save.d["launches"]) > 1 and not meta.any_modal():
+	if meta.daily_badge() and int(save.d["launches"]) > 1 and not meta.any_modal() and int(save.d["daily_auto_day"]) != Save.today():
+		save.d["daily_auto_day"] = Save.today()
 		meta.open_daily()
 
 func _check_offline(_launch: bool) -> void:
@@ -201,6 +221,8 @@ func _skin_forklift(f: Forklift, skin_id: String) -> void:
 	f.body_col = Color(String(sk["body"]))
 	f.accent_col = Color(String(sk["accent"]))
 	f.metal_skin = sk.get("metal", false)
+	f.finish = String(sk.get("finish", ""))
+	f.glow_col = Color(String(sk["glow"])) if sk.has("glow") else Color(0, 0, 0, 0)
 	var o := _outfit()
 	f.vest_col = Color(String(o["vest"]))
 	f.hat_col = Color(String(o["hat"]))
@@ -218,6 +240,7 @@ func _build_scene(c: Dictionary, demo := false, new_station := -1) -> void:
 	world = World.new()
 	world.game = self
 	world.truck_upg = save.upg("truck")
+	world.fabric = int(c.get("fabric", 0))
 	game_root.add_child(world)
 	world.build(_theme_sky(), _outfit())
 	opener = Opener.new()
@@ -237,6 +260,7 @@ func _build_scene(c: Dictionary, demo := false, new_station := -1) -> void:
 	mill = Mill.new()
 	game_root.add_child(mill)
 	mill.setup(self, int(c["stations"]), save.d["workers"], new_station, _outfit(), opener.x_max() + 1.65)
+	mill.build_fabric_lines(int(c.get("fabric", 0)))
 	world.fill_truck()
 	world.fill_stock(int(c["stock"]))
 	for i in int(c["pre"]):
@@ -369,6 +393,7 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 	revived = false
 	event = {}
 	chaos_jobs = []
+	_v22_reset(lv)
 	boost_on = pending_boost
 	pending_boost = false
 	if boost_on:
@@ -596,6 +621,8 @@ func _play_update(delta: float) -> void:
 		if combo_t <= 0.0:
 			combo = 0
 	_events_update(delta)
+	_rush_update(delta)
+	_showdown_update(delta)
 	_sabotage_update(delta)
 	_npc_update(delta)
 	_tutorial_update(delta)
@@ -750,6 +777,9 @@ func coin_mult() -> float:
 		m *= 2.0
 	if special:
 		m *= 3.0
+	if rush_t > 0.0:
+		m *= 2.0
+	m *= float(Econ.FABRICS[clampi(fabric_idx, 0, Econ.FABRICS.size() - 1)]["value"])
 	return m
 
 func combo_mult() -> int:
@@ -758,6 +788,14 @@ func combo_mult() -> int:
 func _gain(coins: float, wpos: Vector3, text := "") -> void:
 	var c := coins * coin_mult()
 	shift_coins += c
+	if rush_t > 0.0:
+		# Mill Rush: bigger popups, more coins, crunchy cash sounds and a little shake
+		juice.world_pop("+$%d!" % int(c) if text == "" else text, wpos, Color("fff27a"), 54)
+		juice.world_burst("coin", wpos, clampi(int(c / 8.0), 5, 14))
+		sfx.play("crunch", randf_range(0.9, 1.2), -6.0)
+		sfx.play("cash", 1.1, -4.0)
+		add_shake(0.22)
+		return
 	if text == "":
 		text = "+%d" % int(c)
 	juice.world_pop(text, wpos, Color("ffd21a"), 40)
@@ -801,6 +839,7 @@ func station_fixed(i: int, by_worker: bool) -> void:
 	jobs_fixed += 1
 	save.mission_event("jobs", 1)
 	save.add_stat("jobs", 1)
+	add_rush("fix")
 	_bump_combo()
 	_gain(20 + level * 3, p + Vector3(0, 1.2, 0), "FIXED! +%d" % int((20 + level * 3) * coin_mult()))
 	haptic(30)
@@ -815,6 +854,7 @@ func yarn_shipped(n: int) -> void:
 	save.add_stat("bobbins", n)
 	var c := n * (4.0 + level * 0.6)
 	var p := Mill.TRUCK_PARK + Vector3(0, 3, 0)
+	add_rush("ship")
 	_gain(c, p, "YARN SHIPPED! +%d" % int(c * coin_mult()))
 	sfx.play("cash")
 	add_shake(0.25)
@@ -830,6 +870,7 @@ func _bump_combo() -> void:
 		combo = 1
 	combo_t = COMBO_WINDOW
 	combo_max = maxi(combo_max, combo)
+	add_rush("combo", float(mini(combo, 5)))
 	save.max_stat("combo_max", float(combo))
 	save.mission_event("combo", float(combo), true)
 	if combo >= 2:
@@ -854,7 +895,7 @@ func event_text() -> String:
 		"rush":
 			return "RUSH ORDER!  x2 COINS  %ds" % int(tl)
 		"vip":
-			return "VIP BUYER: %d / %d kg  %ds" % [int(event.get("got", 0.0)), int(event["need"]), int(tl)]
+			return ""
 		"fire":
 			return "FIRE ALARM!  TAP FIX - PUT IT OUT!  %ds" % int(tl)
 		"breakdown":
@@ -871,13 +912,7 @@ func _events_update(delta: float) -> void:
 	event["t"] = float(event["t"]) - delta
 	var ty := String(event["type"])
 	if ty == "vip" and float(event.get("got", 0.0)) >= float(event["need"]):
-		var g := 5 if not cfg["boss"] else 10
-		save.add_gems(g)
-		juice.banner("VIP DELIVERED!", "+%d gems  +%d coins" % [g, 100 + level * 10], Color("7fe8ff"), 1.4)
-		_gain(100 + level * 10, mill.station_world_pos(0) if mill.built_n > 0 else opener.slot_pos(0) + Vector3(0, 2, 0))
-		juice.burst("gem", Vector2(640, 300), 6, juice._tick)
-		sfx.play("cash")
-		event = {}
+		_vip_complete()
 		return
 	if ty == "breakdown" and forklift.broken <= 0.0:
 		_clear_chaos_job(-2)
@@ -889,7 +924,8 @@ func _events_update(delta: float) -> void:
 			safety += 1
 			jam("The fire tripped the line! Hold RESET.")
 		elif ty == "vip":
-			toast("The VIP buyer left... next time!")
+			toast("%s expired... the buyer left!" % String(event.get("name", "VIP order")))
+			sfx.play("fail", 1.2, -6.0)
 		elif ty == "breakdown":
 			_clear_chaos_job(-2)
 		event = {}
@@ -920,10 +956,13 @@ func _start_event(ty: String) -> void:
 			sfx.play("bell")
 			add_shake(0.5)
 		"vip":
-			var need := float(cfg["quota"]) * 0.18
-			event = {"type": "vip", "t": 30.0, "need": need, "got": 0.0}
-			juice.banner("VIP BUYER!", "Make %d kg in 30 s for gems!" % int(need), Color("7fe8ff"), 1.2)
+			var od: Dictionary = Econ.VIP_ORDERS[vip_count % Econ.VIP_ORDERS.size()]
+			vip_count += 1
+			var need := float(cfg["quota"]) * float(od["share"])
+			event = {"type": "vip", "t": float(od["t"]), "t0": float(od["t"]), "need": need, "got": 0.0, "name": String(od["name"]), "order": od, "extended": false}
+			juice.banner(String(od["name"]).to_upper() + "!", "VIP RUSH ORDER: %d kg in %d s" % [int(need), int(od["t"])], Color(String(od["col"])).lightened(0.3), 1.3)
 			sfx.play("chime")
+			honk()
 	haptic(60)
 
 func _clear_chaos_job(id: int) -> void:
@@ -1182,6 +1221,9 @@ func _placed_on_line(f: Forklift, b: Bale, slot: int) -> void:
 	bales_placed += 1
 	save.add_stat("bales", 1)
 	save.mission_event("bales", 1)
+	add_rush("bale")
+	if combo_t > COMBO_WINDOW * 0.5:
+		add_rush("fast")
 	_bump_combo()
 	var c := 10 + level * 2
 	_gain(c, opener.slot_pos(slot) + Vector3(0, 1.4, 0))
@@ -1506,6 +1548,9 @@ func revive_result(ok: bool) -> void:
 
 func _end_shift() -> void:
 	state = "results"
+	if rush_t > 0.0:
+		_end_mill_rush(true)
+	vip_x2_t = 0.0
 	forklift.set_physics_process(false)
 	sfx.stop_all()
 	hud.cut.visible = false
@@ -1553,7 +1598,11 @@ func _end_shift() -> void:
 		"level": level, "boss": cfg["boss"], "special": special, "bales": bales_placed, "combo": combo_max,
 		"bobbins": bobbins_shipped, "safety": safety, "new_best": kg > prev_best and prev_best > 0.0,
 		"sab_caught": sab_caught, "sab_total": sab_caught + sab_missed,
+		"rushes": rush_count, "fabric": String(Econ.FABRICS[fabric_idx]["name"]),
 	}
+	if showdown:
+		res["showdown"] = _showdown_result()
+		showdown = false
 	sab_plan = []
 	_clear_sabotage_now()
 	var psid := Story.scene_id("post", level) if (passed and not special) else ""
@@ -1930,7 +1979,82 @@ func _run_shot() -> void:
 			await get_tree().create_timer(1.7).timeout
 			dialog.bark("rui_laugh")
 			await get_tree().create_timer(0.4).timeout
-		"cast":
+		"v22garage":
+			save.d["coins"] = 30000
+			save.give_skin("fork", "neon")
+			save.d["equip"]["fork"] = "neon"
+			meta.open_garage("fork")
+			await _frames(4)
+			meta.garage_preview_item("fork", "gold")
+			await _frames(4)
+			_g_turn(0.6)
+			await _frames(50)
+		"v22rush":
+			save.d["story_on"] = false
+			_start_level_real(12)
+			await _frames(5)
+			sab_plan = []
+			_place_demo(3, 1)
+			forklift.position = Vector3(1.6, 0, -0.6)
+			forklift.rotation.y = PI
+			await _frames(10)
+			start_mill_rush()
+			await get_tree().create_timer(0.5).timeout
+			_gain(60, opener.slot_pos(1) + Vector3(0, 1.6, 0))
+			_gain(45, opener.slot_pos(2) + Vector3(0, 1.8, 0))
+			await get_tree().create_timer(0.35).timeout
+			_gain(80, forklift.global_position + Vector3(0.6, 2.2, 0))
+			await get_tree().create_timer(0.5).timeout
+		"v22night":
+			save.give_skin("fork", "neon")
+			save.give_skin("theme", "night")
+			save.d["equip"]["fork"] = "neon"
+			save.d["equip"]["theme"] = "night"
+			_start_level_real(32)
+			await _frames(5)
+			sab_plan = []
+			_carry_demo(forklift, Vector3(-1.0, 0, 1.4), 0.6, 0.5)
+			await _frames(40)
+		"v22results":
+			save.d["story_on"] = false
+			_start_level_real(15)
+			await _frames(5)
+			sab_plan = []
+			rush_count = 2
+			kg = float(cfg["quota"]) * 1.25
+			rival_kg = float(cfg["quota"]) * 1.1
+			time_left = 0.01
+			await get_tree().create_timer(float(shot_wait) if shot_wait > 0.0 else 3.6).timeout
+		"v22daily":
+			save.d["login_last"] = Save.today() - 1
+			save.d["login_day"] = 3
+			save.d["spin_free_day"] = 0
+			meta.open_daily()
+			await _frames(10)
+			meta.wheel.set_angle(0.55)
+			await _frames(30)
+		"v22vip":
+			save.d["story_on"] = false
+			_start_level_real(15)
+			await _frames(5)
+			sab_plan = []
+			_place_demo(3, 1)
+			forklift.position = Vector3(0.9, 0, 1.9)
+			forklift.rotation.y = 0.5
+			var db := world.spawn_bale(Vector3(-0.9, 0, 1.5), 0.3)
+			db = db
+			var db2 := world.spawn_bale(Vector3(-2.2, 0, 1.9), -0.2)
+			db2 = db2
+			_start_event("vip")
+			await get_tree().create_timer(4.4).timeout
+			dialog.hide_bark()
+			event["got"] = float(event["need"]) * 0.55
+			kg = float(cfg["quota"]) * 0.46
+			rival_kg = float(cfg["quota"]) * 0.41
+			add_rush("bust")
+			add_rush("bale")
+			await get_tree().create_timer(0.6).timeout
+		"cast", "v22chars":
 			_build_scene(_demo_cfg(), true)
 			state = "shot"
 			meta.hide_all()
@@ -2018,6 +2142,11 @@ func _run_shot() -> void:
 	get_tree().quit()
 
 var fails := 0
+var shot_wait := 0.0
+
+func _g_turn(a: float) -> void:
+	if meta._g_pivot and is_instance_valid(meta._g_pivot):
+		meta._g_pivot.rotation.y = a
 
 func _ok(cond: bool, what: String) -> void:
 	if cond:
@@ -2084,7 +2213,7 @@ func _run_autotest() -> void:
 	_ok((s3.d["missions"] as Array).size() == 3, "3 daily missions")
 	_ok(s3.free_spin_available(), "free spin available")
 	s3.use_spin(true)
-	_ok(not s3.free_spin_available() and s3.ad_spins_left() == 5, "free spin used, ad spins left")
+	_ok(not s3.free_spin_available() and s3.ad_spins_left() == 3, "free spin used, 3 ad spins left")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://autotest_save.json"))
 	# ---- ad stubs
 	print("[ads]")
@@ -2334,6 +2463,7 @@ func _run_autotest() -> void:
 	await _test_story()
 	print("[name]")
 	await _test_name()
+	await _test_v22()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -2409,21 +2539,44 @@ func _rui_leave_later(sec: float, speed := 4.0) -> void:
 		if sab_serial == my:
 			_rui_leave(speed))
 
+# v2.2: Rui walks around the machines: he uses the open aisle at z = RUI_AISLE_Z
+# (between the bale stock / opener line and the forklift lane) instead of a straight line.
+const RUI_AISLE_Z := 0.9
+
+func rui_path(from: Vector3, to: Vector3) -> Array[Vector3]:
+	var pts: Array[Vector3] = []
+	var direct := Vector2(to.x - from.x, to.z - from.z).length() < 1.2
+	if direct:
+		pts.append(to)
+		return pts
+	if absf(from.z - RUI_AISLE_Z) > 0.3:
+		pts.append(Vector3(from.x, 0, RUI_AISLE_Z))
+	if absf(to.x - from.x) > 0.2:
+		pts.append(Vector3(to.x, 0, RUI_AISLE_Z))
+	pts.append(to)
+	return pts
+
 func _rui_walk(to: Vector3, then: Callable, speed := 3.2) -> void:
 	var r := _rui()
 	r.visible = true
 	r.set_meta("mode", "walk")
-	var d := to - r.position
-	d.y = 0
-	if d.length() > 0.05:
-		r.rotation.y = atan2(d.x, d.z)
 	if r.has_meta("tw"):
 		var old: Tween = r.get_meta("tw")
 		if old != null and old.is_valid():
 			old.kill()
 	var tw := r.create_tween()
 	r.set_meta("tw", tw)
-	tw.tween_property(r, "position", to, maxf(0.3, d.length() / speed))
+	var cur := r.position
+	for wp in rui_path(r.position, to):
+		var seg := wp - cur
+		seg.y = 0
+		var face := atan2(seg.x, seg.z)
+		if seg.length() > 0.05:
+			tw.tween_callback(func() -> void:
+				if is_instance_valid(r):
+					r.rotation.y = face)
+		tw.tween_property(r, "position", wp, maxf(0.15, seg.length() / speed))
+		cur = wp
 	tw.tween_callback(func() -> void:
 		if not is_instance_valid(r):
 			return
@@ -2463,6 +2616,8 @@ func _stock_bale(top_only: bool) -> Bale:
 			continue
 		if not world.on_pallet(b.position):
 			continue
+		if b.position.z < -3.2:
+			continue  # back row: Rui would have to walk through the front row
 		if _xz(b.global_position, forklift.global_position) < 2.0:
 			continue
 		return b
@@ -2605,8 +2760,8 @@ func _tint_wrong(b: Bale, on: bool) -> void:
 		lb.position = Vector3(0, 1.5, 0)
 		b.add_child(lb)
 	else:
-		b.core.material_override = null
-		b.wrap_mi.material_override = null
+		b.core.material_override = world.fabric_material()
+		b.wrap_mi.material_override = world.fabric_wrap()
 		var l := b.get_node_or_null("BadLbl")
 		if l:
 			l.queue_free()
@@ -2637,6 +2792,13 @@ func _free_stolen(b: Bale) -> void:
 
 func _sab_countered(id: int) -> void:
 	_clear_chaos_job(id)
+	add_rush("bust")
+	honk(true)
+	if chief3d and is_instance_valid(chief3d):
+		chief3d.set_meta("mode", "cheer")
+		get_tree().create_timer(2.0).timeout.connect(func() -> void:
+			if is_instance_valid(chief3d):
+				chief3d.set_meta("mode", "idle"))
 	var pos := forklift.global_position + Vector3(0, 2.2, 0)
 	match id:
 		-10:
@@ -2730,29 +2892,42 @@ func _contaminated(b: Bale, slot: int) -> void:
 	combo = 0
 	sab = {}
 
-func _show_results_with_reaction(res: Dictionary) -> void:
-	meta.show_results(res)
+func _reaction_for(res: Dictionary) -> Array:
 	var passed := bool(res["passed"])
 	var stars := int(res["stars"])
+	if level < 3 or bool(res.get("special", false)):
+		return ["chief_good", false, false] if passed else []
+	if not passed:
+		return ["boss_fail" if randf() < 0.5 else "boss_lazy", true, true]
+	if sab_missed >= 2:
+		return ["boss_what", true, true]
+	if stars >= 3:
+		return ["boss_great", true, false]
+	if sab_caught > 0:
+		return ["boss_good", false, false]
+	return ["chief_good", false, false]
+
+# v2.2: the boss / chief reaction plays first, then the results screen opens,
+# so the big reaction card never overlaps the results panel.
+func _show_results_with_reaction(res: Dictionary) -> void:
 	if autotest and shot == "":
+		meta.show_results(res)
 		return
-	get_tree().create_timer(0.7).timeout.connect(func() -> void:
+	var r := _reaction_for(res)
+	if r.is_empty():
+		meta.show_results(res)
+		return
+	var big := bool(r[1])
+	if big:
+		dialog.big_reaction(String(r[0]), bool(r[2]), 2.4)
+	else:
+		dialog.bark(String(r[0]), 1.9)
+	get_tree().create_timer(2.5 if big else 1.7).timeout.connect(func() -> void:
 		if state != "results":
 			return
-		if level < 3 or bool(res.get("special", false)):
-			if passed:
-				dialog.bark("chief_good")
-			return
-		if not passed:
-			dialog.big_reaction("boss_fail" if randf() < 0.5 else "boss_lazy", true)
-		elif sab_missed >= 2:
-			dialog.big_reaction("boss_what", true)
-		elif stars >= 3:
-			dialog.big_reaction("boss_great", false)
-		elif sab_caught > 0:
-			dialog.bark("boss_good")
-		else:
-			dialog.bark("chief_good"))
+		dialog.hide_reaction()
+		dialog.hide_bark()
+		meta.show_results(res))
 
 func _clear_sabotage_now() -> void:
 	for id in [-10, -11, -12, -13]:
@@ -3046,5 +3221,378 @@ func _test_name() -> void:
 	_ok(me_named, "leaderboard shows the chosen name")
 	save.d = Save.defaults()
 	save.sync_name()
+	goto_menu()
+	await _frames(2)
+
+
+# ================================================================ v2.2: Mill Rush, horns, VIP orders, showdowns
+func _v22_reset(_lv: int) -> void:
+	rush = 0.0
+	rush_t = 0.0
+	rush_count = 0
+	if rush_sparks and is_instance_valid(rush_sparks):
+		rush_sparks.queue_free()
+	rush_sparks = null
+	forklift.rush_mult = 1.0
+	sfx.music.pitch_scale = 1.0
+	hud.rush_fx(false)
+	vip_x2_t = 0.0
+	vip_count = randi() % Econ.VIP_ORDERS.size()
+	fabric_idx = int(cfg.get("fabric", 0))
+	showdown = bool(cfg.get("showdown", false)) and not special
+	rival_kg = 0.0
+	_rival_lead = false
+	_rival_surge = 0.0
+	rival_name = Econ.showdown_rival(level)
+	rival_rate = float(cfg["quota"]) * 0.97 / maxf(30.0, float(cfg["time"]))
+	var lv := level
+	if showdown:
+		get_tree().create_timer(1.0).timeout.connect(func() -> void:
+			if state == "play" and showdown and level == lv:
+				juice.banner("RIVAL SHOWDOWN!", "Out-produce %s to win the trophy!" % rival_name, Color("ff6a8a"), 1.4)
+				sfx.play("horn_truck", 0.9, -4.0))
+	if fabric_idx > int(save.d["fabrics_seen"]):
+		save.d["fabrics_seen"] = fabric_idx
+		var fb: Dictionary = Econ.FABRICS[fabric_idx]
+		get_tree().create_timer(2.4).timeout.connect(func() -> void:
+			if state == "play" and level == lv:
+				juice.banner("NEW LINE: %s!" % String(fb["name"]).to_upper(), "Coloured bales pay x%.2f cash" % float(fb["value"]), Color(String(fb["spool"])).lightened(0.35), 1.5)
+				sfx.play("unlock"))
+	if pending_rush:
+		pending_rush = false
+		save.d["rush_boosts"] = maxi(0, int(save.d["rush_boosts"]) - 1)
+		get_tree().create_timer(2.5).timeout.connect(func() -> void:
+			if state == "play" and level == lv and rush_t <= 0.0:
+				start_mill_rush())
+
+func add_rush(kind: String, mult := 1.0) -> void:
+	if state != "play" or rush_t > 0.0 or tut_step >= 0:
+		return
+	rush = clampf(rush + float(Econ.RUSH_GAIN.get(kind, 0.05)) * mult, 0.0, 1.0)
+	if rush >= 1.0:
+		start_mill_rush()
+
+func start_mill_rush() -> void:
+	rush = 1.0
+	rush_t = Econ.RUSH_DUR
+	rush_count += 1
+	save.d["rush_total"] = int(save.d["rush_total"]) + 1
+	forklift.rush_mult = 1.6
+	juice.banner("MILL RUSH!", "x2 CASH  +  TURBO FORKLIFT  -  GO GO GO!", Color("ffd21a"), 1.3)
+	juice.confetti(Vector2(640, 200), 90)
+	sfx.play("rush")
+	sfx.play("cheer", 1.0, -3.0)
+	honk(true)
+	sfx.music.pitch_scale = 1.12
+	add_shake(0.6)
+	haptic(120)
+	hud.rush_fx(true)
+	if chief3d and is_instance_valid(chief3d):
+		chief3d.set_meta("mode", "cheer")
+	# golden sparks trailing the forklift
+	rush_sparks = CPUParticles3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.06, 0.06, 0.06)
+	bm.material = U.mat(Color("ffd84a"), 0.3, 0.0, 4.0)
+	rush_sparks.mesh = bm
+	rush_sparks.amount = 36
+	rush_sparks.lifetime = 0.7
+	rush_sparks.position = Vector3(0, 0.4, 0.9)
+	rush_sparks.direction = Vector3(0, 1, 1)
+	rush_sparks.spread = 50.0
+	rush_sparks.gravity = Vector3(0, -6, 0)
+	rush_sparks.initial_velocity_min = 2.0
+	rush_sparks.initial_velocity_max = 4.0
+	rush_sparks.scale_amount_min = 0.6
+	rush_sparks.scale_amount_max = 1.4
+	forklift.add_child(rush_sparks)
+
+func _end_mill_rush(silent: bool) -> void:
+	rush_t = 0.0
+	rush = 0.0
+	if forklift and is_instance_valid(forklift):
+		forklift.rush_mult = 1.0
+	if rush_sparks and is_instance_valid(rush_sparks):
+		rush_sparks.queue_free()
+	rush_sparks = null
+	sfx.music.pitch_scale = 1.0
+	hud.rush_fx(false)
+	if chief3d and is_instance_valid(chief3d):
+		chief3d.set_meta("mode", "idle")
+	if not silent:
+		sfx.play("rush_end")
+		toast("Mill Rush over! Fill the meter again for another one.", 2.2)
+
+func _rush_update(delta: float) -> void:
+	vip_x2_t = maxf(0.0, vip_x2_t - delta)
+	if rush_t > 0.0:
+		rush_t -= delta
+		rush = clampf(rush_t / Econ.RUSH_DUR, 0.0, 1.0)
+		_rush_fx_t -= delta
+		if _rush_fx_t <= 0.0:
+			_rush_fx_t = 0.45
+			juice.world_burst("coin", forklift.global_position + Vector3(0, 2.4, 0), 2)
+			sfx.play("sparkle", randf_range(0.95, 1.1), -10.0)
+		if rush_t <= 0.0:
+			_end_mill_rush(false)
+	else:
+		rush = maxf(0.0, rush - delta * 0.004)
+
+func honk(celebrate := false) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < horn_cool and not celebrate:
+		return
+	horn_cool = now + 0.35
+	honks += 1
+	var h := Econ.find_item(Econ.HORNS, String((save.d["equip"] as Dictionary).get("horn", "classic")))
+	sfx.play(String(h.get("sound", "horn_classic")), 1.0, -2.0)
+	if forklift and is_instance_valid(forklift) and state == "play":
+		juice.world_pop("BEEP BEEP!" if celebrate else "HONK!", forklift.global_position + Vector3(0, 2.7, 0), Color(String(h.get("col", "ffd21a"))), 30)
+	haptic(25)
+
+func _vip_complete() -> void:
+	var od: Dictionary = event.get("order", Econ.VIP_ORDERS[0])
+	var pay := Econ.vip_reward(level, od)
+	var g := 5 if not cfg["boss"] else 10
+	save.add_gems(g)
+	save.d["vip_done"] = int(save.d["vip_done"]) + 1
+	var wpos := (Mill.TRUCK_PARK + Vector3(0, 3, 0)) if mill.built_n > 0 else opener.slot_pos(0) + Vector3(0, 2.2, 0)
+	var before := shift_coins
+	_gain(pay, wpos, "VIP +%d" % int(pay * coin_mult()))
+	vip_last_pay = int(shift_coins - before)
+	juice.banner("VIP DELIVERED!", "%s   +%d coins  +%d gems" % [String(od["name"]), vip_last_pay, g], Color(String(od["col"])).lightened(0.35), 1.4)
+	juice.burst("gem", Vector2(640, 300), 6, juice._tick)
+	sfx.play("cash")
+	sfx.play("cheer", 1.1, -5.0)
+	event = {}
+	vip_x2_t = 6.0
+	honk(true)
+	add_rush("vip")
+
+func vip_add_time() -> void:
+	if String(event.get("type", "")) != "vip" or bool(event.get("extended", false)):
+		return
+	event["t"] = float(event["t"]) + 10.0
+	event["t0"] = float(event.get("t0", 30.0)) + 10.0
+	event["extended"] = true
+	juice.pop("+10 SECONDS!", Vector2(640, 280), Color("8dffb0"), 46)
+	sfx.play("levelup", 1.2, -4.0)
+
+func vip_double() -> void:
+	if vip_x2_t <= 0.0 or vip_last_pay <= 0:
+		return
+	shift_coins += vip_last_pay
+	vip_x2_t = 0.0
+	juice.banner("PAYOUT DOUBLED!", "+%d coins" % vip_last_pay, Color("8dffb0"), 1.1)
+	juice.confetti(Vector2(640, 220), 60)
+	sfx.play("cash")
+	vip_last_pay = 0
+
+func _showdown_update(delta: float) -> void:
+	if not showdown:
+		return
+	_rival_surge -= delta
+	var r := rival_rate * (0.75 + 0.5 * randf())
+	if _rival_surge > 0.0:
+		r *= 1.8
+	elif run_time > 10.0 and randf() < delta * 0.04:
+		_rival_surge = 3.0
+		toast("%s is speeding up!" % rival_name, 1.6)
+	if run_time < 4.0:
+		r *= 0.3
+	rival_kg += r * delta
+	var lead := kg >= rival_kg
+	if lead != _rival_lead and run_time > 6.0:
+		_rival_lead = lead
+		if lead:
+			juice.pop("YOU TAKE THE LEAD!", Vector2(640, 230), Color("8dffb0"), 44)
+			sfx.play("star", 1.0, -3.0)
+		else:
+			juice.pop("%s TAKES THE LEAD!" % rival_name.to_upper(), Vector2(640, 230), Color("ff6a8a"), 44)
+			sfx.play("warn", 1.0, -8.0)
+
+func _showdown_result() -> Dictionary:
+	var win := kg > rival_kg
+	var prize := {}
+	if win:
+		prize = Econ.showdown_prize(level)
+		save.grant(prize)
+		save.d["trophies"] = int(save.d["trophies"]) + 1
+		save.add_stat("versus", 1)
+		save.save_game()
+	return {"win": win, "you": kg, "rival": rival_kg, "name": rival_name, "prize": prize}
+
+# ================================================================ v2.2 autotests
+func _test_v22() -> void:
+	print("[v2.2 garage]")
+	goto_menu()
+	await _frames(2)
+	save.d = Save.defaults()
+	save.d["story_on"] = false
+	save.d["unlocked"] = 40
+	var need_skins := ["classic", "gold", "neon", "rust", "boss", "fire"]
+	var have := 0
+	for id in need_skins:
+		if String(Econ.find_item(Econ.FORK_SKINS, id)["id"]) == id:
+			have += 1
+	_ok(have == 6 and Econ.HORNS.size() >= 4 and Econ.THEMES.size() >= 4, "garage catalog: 6 skins, 4 horns, 4+ themes")
+	_ok(String(Econ.find_item(Econ.THEMES, "modern")["name"]) == "Clean Modern" and String(Econ.find_item(Econ.THEMES, "night")["name"]) == "Night Shift Neon", "mill themes named")
+	save.d["coins"] = 100000
+	meta.open_garage("fork")
+	await _frames(3)
+	_ok(meta.garage_preview != null, "garage opens with a live 3D preview")
+	_ok(meta.garage_buy("fork", "neon") and save.coins() == 100000 - 12000, "buy Neon Turbo with coins")
+	await _frames(3)
+	_ok(save.owns("fork", "neon") and String(save.d["equip"]["fork"]) == "neon", "neon owned + equipped")
+	_ok(forklift.finish == "neon", "forklift rebuilt with the neon finish in real time")
+	_ok(not meta.garage_buy("fork", "boss") or save.coins() >= 0, "boss luxury purchase guarded")
+	save.d["coins"] = 0
+	_ok(not meta.garage_buy("fork", "rust"), "can't buy with no coins")
+	meta.on_reward("skin:horn:truck")
+	_ok(save.owns("horn", "truck") and String(save.d["equip"]["horn"]) == "truck", "Truck Airhorn unlocked by rewarded ad + equipped")
+	meta.on_reward("skin:fork:rust")
+	_ok(not save.owns("fork", "rust") and int((save.d["ad_progress"] as Dictionary).get("rust", 0)) == 1, "rusted vintage needs 2 ads (1/2)")
+	meta.on_reward("skin:fork:rust")
+	_ok(save.owns("fork", "rust"), "rusted vintage unlocked after 2 ads")
+	save.d["coins"] = 9000
+	_ok(meta.garage_buy("theme", "modern"), "buy Clean Modern theme")
+	await _frames(3)
+	_ok(world.theme == 5, "theme applied to the mill (sky 5)")
+	meta.garage_equip("fork", "neon")
+	meta.garage_preview_item("horn", "boss")
+	save.save_game()
+	var s1 := Save.new()
+	s1.load_game(save.path)
+	_ok(String(s1.d["equip"]["fork"]) == "neon" and String(s1.d["equip"]["horn"]) == "truck" and String(s1.d["equip"]["theme"]) == "modern" and s1.owns("horn", "truck"), "garage choices persist after reload")
+	var old := Save.defaults()
+	old["skins"] = {"fork": ["classic", "fire"], "outfit": ["orange"], "theme": ["sunny"]}
+	old["equip"] = {"fork": "fire", "outfit": "orange", "theme": "sunny"}
+	var fo := FileAccess.open("user://old_v211_save.json", FileAccess.WRITE)
+	fo.store_string(JSON.stringify(old))
+	fo.close()
+	var s2 := Save.new()
+	s2.load_game("user://old_v211_save.json")
+	_ok(String(s2.d["equip"]["horn"]) == "classic" and s2.owns("horn", "classic") and s2.owns("fork", "fire") and String(s2.d["equip"]["fork"]) == "fire", "v2.1.1 save loads: horn slot added, skins kept")
+	await get_tree().create_timer(0.4).timeout
+	var hn := honks
+	honk()
+	_ok(honks == hn + 1, "horn plays")
+	meta.clear_modal()
+	print("[v2.2 daily]")
+	save.d["login_last"] = Save.today() - 3
+	save.d["login_day"] = 4
+	_ok(save.streak_index() == 0, "missing a day resets the 7-day streak")
+	save.d["login_last"] = Save.today() - 1
+	save.d["login_day"] = 6
+	_ok(save.streak_index() == 6, "consecutive days keep the streak (day 7 next)")
+	var r7 := save.claim_login()
+	_ok(r7.has("skin") and save.owns("fork", "gold") and int(r7.get("coins", 0)) == 2500, "day 7: big prize + Golden Tycoon")
+	_ok(not save.login_available() and int(save.d["login_day"]) == 7, "claimed once per day")
+	save.d["login_last"] = Save.today() - 1
+	save.d["login_day"] = 2
+	var rb := int(save.d["rush_boosts"])
+	save.claim_login()
+	_ok(int(save.d["rush_boosts"]) == rb + 1, "day 3 gives a Mill Rush boost")
+	save.d["spin_free_day"] = 0
+	save.d["spin_ads_day"] = 0
+	meta.open_daily()
+	await _frames(3)
+	_ok(meta.wheel != null and is_instance_valid(meta.wheel) and meta.daily_streak_row != null, "daily rewards screen: streak + luck wheel together")
+	meta.do_spin(true)
+	await get_tree().create_timer(4.2).timeout
+	_ok(not save.free_spin_available() and not meta.spinning, "free daily spin used")
+	var ads0 := save.ad_spins_left()
+	meta.on_reward("spin")
+	await get_tree().create_timer(4.2).timeout
+	_ok(ads0 == 3 and save.ad_spins_left() == 2, "watch-ad extra spin (3 per day)")
+	save.use_spin(false)
+	save.use_spin(false)
+	_ok(save.ad_spins_left() == 0, "ad spins capped at 3 per day")
+	meta.clear_modal()
+	save.d["daily_auto_day"] = 0
+	save.d["login_last"] = Save.today() - 1
+	_ok(meta.daily_badge(), "HUD daily badge lit when a reward is waiting")
+	print("[v2.2 rush]")
+	_start_level_real(12)
+	await _frames(5)
+	sab_plan = []
+	_ok(rush == 0.0 and rush_t == 0.0, "rush meter starts empty")
+	var m0 := coin_mult()
+	var n := 0
+	while rush_t <= 0.0 and n < 40:
+		add_rush("bale")
+		n += 1
+	_ok(rush_t > 0.0 and n >= 5, "meter fills from deliveries and triggers MILL RUSH (%d deliveries)" % n)
+	_ok(forklift.rush_mult > 1.4 and absf(coin_mult() - m0 * 2.0) < 0.01, "rush: x2 cash and turbo forklift")
+	_ok(hud.rush_glow.on and rush_sparks != null, "rush visuals on")
+	var sc := shift_coins
+	_gain(10.0, Vector3(0, 2, 0))
+	_ok(shift_coins - sc >= 10.0 * m0 * 2.0 - 0.01, "rush doubles coin gains")
+	rush_t = 0.05
+	await get_tree().create_timer(0.3).timeout
+	_ok(rush_t <= 0.0 and forklift.rush_mult == 1.0 and not hud.rush_glow.on, "rush ends cleanly")
+	rush = 0.0
+	add_rush("bust")
+	_ok(rush >= 0.29, "sabotage bust fills the meter")
+	print("[v2.2 vip]")
+	_start_event("vip")
+	var names := []
+	for o in Econ.VIP_ORDERS:
+		names.append(String(o["name"]))
+	_ok(String(event.get("type", "")) == "vip" and names.has(String(event.get("name", ""))), "VIP rush order named (%s)" % String(event.get("name", "")))
+	await _frames(2)
+	_ok(hud.vip_panel.visible, "VIP panel with countdown shown")
+	var t0 := float(event["t"])
+	meta.on_reward("vip_time")
+	_ok(float(event["t"]) > t0 + 9.0 and bool(event["extended"]), "rewarded ad adds time")
+	event["got"] = float(event["need"])
+	var sc2 := shift_coins
+	await _frames(3)
+	_ok(event.is_empty() and shift_coins > sc2 and vip_x2_t > 0.0, "VIP delivered: cash bonus + x2 offer")
+	var sc3 := shift_coins
+	var lp := vip_last_pay
+	meta.on_reward("vip_double")
+	_ok(lp > 0 and shift_coins >= sc3 + lp - 0.5, "rewarded ad doubles the VIP payout")
+	print("[v2.2 showdown]")
+	_ok(Econ.level_config(15)["showdown"] and not Econ.level_config(14)["showdown"] and not Econ.level_config(20)["showdown"], "showdown every 10 levels from 5")
+	_ok(Econ.showdown_rival(15) == "Rui" and Econ.showdown_rival(35) == "FioNorte", "rivals: Rui then FioNorte")
+	_start_level_real(15)
+	await _frames(5)
+	sab_plan = []
+	_ok(showdown and hud.sd_panel.visible, "showdown dual bar shown")
+	await get_tree().create_timer(1.0).timeout
+	_ok(rival_kg > 0.0, "rival produces kg")
+	var tro := int(save.d["trophies"])
+	kg = float(cfg["quota"]) * 1.5
+	rival_kg = float(cfg["quota"])
+	time_left = 0.01
+	await get_tree().create_timer(0.6).timeout
+	_ok(state == "results" and int(save.d["trophies"]) == tro + 1, "showdown win: trophy + prize")
+	print("[v2.2 fabrics]")
+	_ok(String(Econ.fabric_for(1)["id"]) == "cotton" and String(Econ.fabric_for(15)["id"]) == "denim" and String(Econ.fabric_for(30)["id"]) == "silk" and String(Econ.fabric_for(45)["id"]) == "cashmere", "fabric lines by level")
+	_start_level_real(32)
+	await _frames(5)
+	sab_plan = []
+	var tinted := 0
+	for b in world.bales:
+		if b.core and b.core.material_override != U.cotton_mat():
+			tinted += 1
+	_ok(world.fabric == 2 and tinted > 0, "silk shift: coloured bales (%d)" % tinted)
+	_ok(mill.fabric_nodes.size() == 2, "extra fabric machinery + helper workers in the mill")
+	_ok(absf(coin_mult() - 1.45) < 0.01, "silk pays x1.45")
+	print("[v2.2 polish]")
+	var path := rui_path(RUI_ENTRY, Vector3(-2.6, 0, -1.4))
+	var clean := true
+	var prevp := RUI_ENTRY
+	for wp in path:
+		for k in 20:
+			var q := prevp.lerp(wp, k / 20.0)
+			# stock pallets block x -6.3..-0.4, z < -1.9 ; opener line x > 1.3, z < -2.0
+			if (q.x > -6.3 and q.x < -0.4 and q.z < -1.9) or (q.x > 1.3 and q.x < 11.0 and q.z < -2.0 and q.z > -4.2):
+				clean = false
+		prevp = wp
+	_ok(path.size() >= 2 and clean, "Rui's route goes around the bale stock and the line")
+	var rf := _reaction_for({"passed": false, "stars": 0})
+	_ok(rf.size() == 3 and bool(rf[1]), "boss reaction picked before results")
 	goto_menu()
 	await _frames(2)

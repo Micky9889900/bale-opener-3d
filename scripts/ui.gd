@@ -146,6 +146,15 @@ class TileIcon extends Control:
 					var a := k * TAU / 8.0
 					draw_line(c + Vector2(-6, -6) * u + Vector2(cos(a), sin(a)) * 14 * u, c + Vector2(-6, -6) * u + Vector2(cos(a), sin(a)) * 19 * u, w, 3 * u)
 				draw_colored_polygon(PackedVector2Array([c + Vector2(-22, 20) * u, c + Vector2(2, 2) * u, c + Vector2(22, 20) * u]), w)
+			"horn":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-20, -6) * u, c + Vector2(-10, -6) * u, c + Vector2(12, -18) * u, c + Vector2(12, 18) * u, c + Vector2(-10, 6) * u, c + Vector2(-20, 6) * u]), w)
+				for k in 2:
+					draw_arc(c + Vector2(12, 0) * u, (8 + k * 7) * u, -0.8, 0.8, 8, w, 3 * u)
+			"gift":
+				draw_rect(Rect2(c + Vector2(-18, -6) * u, Vector2(36, 26) * u), w)
+				draw_rect(Rect2(c + Vector2(-21, -14) * u, Vector2(42, 9) * u), w)
+				draw_circle(c + Vector2(-7, -18) * u, 6 * u, w)
+				draw_circle(c + Vector2(7, -18) * u, 6 * u, w)
 			_:
 				pass
 

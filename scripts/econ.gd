@@ -96,9 +96,13 @@ static func level_config(level: int) -> Dictionary:
 		nm = ["VIP Order", "Export Rush", "Fashion Week", "Mega Order", "Factory Audit", "World Expo"][(L / 10 - 1) % 6]
 	if L == 1:
 		nm = "First Day!"
+	if is_showdown(L) and not boss:
+		nm = "Showdown vs " + showdown_rival(L)
 	return {
 		"level": L,
 		"name": nm,
+		"showdown": is_showdown(L) and not boss,
+		"fabric": fabric_index(L),
 		"boss": boss,
 		"slots": slots,
 		"quota": round(quota / 10.0) * 10.0,
@@ -172,7 +176,7 @@ const SPIN := [
 	{"label": "5 GEMS", "gems": 5, "col": "3fb8ff"},
 	{"label": "300", "coins": 300, "col": "ff7a3d"},
 	{"label": "BOOST", "boost": 1, "col": "8a5cff"},
-	{"label": "50", "coins": 50, "col": "4cd964"},
+	{"label": "RUSH", "rush": 1, "col": "4cd964"},
 	{"label": "15 GEMS", "gems": 15, "col": "2f6fd6"},
 	{"label": "1000", "coins": 1000, "col": "ff4d6d"},
 	{"label": "JACKPOT", "gems": 50, "col": "ffd21a"},
@@ -192,7 +196,7 @@ static func spin_pick(r: float) -> int:
 	return 0
 
 const LOGIN := [
-	{"coins": 200}, {"gems": 5}, {"coins": 500}, {"gems": 10}, {"coins": 1000}, {"gems": 20}, {"gems": 40, "skin": "gold"},
+	{"coins": 200}, {"gems": 5}, {"coins": 500, "rush": 1}, {"gems": 10}, {"coins": 1000, "rush": 2}, {"gems": 20}, {"gems": 40, "coins": 2500, "skin": "gold"},
 ]
 
 const MISSION_POOL := [
@@ -220,14 +224,23 @@ const ACHIEVEMENTS := [
 ]
 
 const FORK_SKINS := [
-	{"id": "classic", "name": "Classic", "body": "f8b814", "accent": "2d3138", "cost": {}},
-	{"id": "fire", "name": "Fire Red", "body": "e8392c", "accent": "2a2a2a", "cost": {"gems": 20}},
+	{"id": "classic", "name": "Classic Yellow", "body": "f8b814", "accent": "2d3138", "cost": {}},
+	{"id": "gold", "name": "Golden Tycoon", "body": "ffcc33", "accent": "b07a10", "cost": {"coins": 25000, "ads": 4}, "metal": true, "finish": "gold"},
+	{"id": "neon", "name": "Neon Turbo", "body": "1b1f33", "accent": "00e5ff", "cost": {"coins": 12000, "ads": 3}, "glow": "00f0ff", "finish": "neon"},
+	{"id": "rust", "name": "Rusted Vintage", "body": "a4582c", "accent": "4a3a2c", "cost": {"coins": 6000, "ads": 2}, "finish": "rust"},
+	{"id": "boss", "name": "Boss Luxury", "body": "17181e", "accent": "e8b923", "cost": {"coins": 40000, "ads": 5}, "metal": true, "finish": "chrome"},
+	{"id": "fire", "name": "Crimson Racer", "body": "d0141e", "accent": "1c1c1c", "cost": {"coins": 8000, "ads": 2}, "finish": "race"},
 	{"id": "ocean", "name": "Ocean Blue", "body": "2f7be0", "accent": "f3f3f3", "cost": {"gems": 20}},
 	{"id": "lime", "name": "Neon Lime", "body": "8de022", "accent": "1d1d1d", "cost": {"ads": 2}},
 	{"id": "candy", "name": "Candy Pink", "body": "ff6fb5", "accent": "ffffff", "cost": {"level": 12}},
 	{"id": "carbon", "name": "Carbon", "body": "33363d", "accent": "ff7a1a", "cost": {"ads": 3}},
 	{"id": "mint", "name": "Mint", "body": "3fd6b0", "accent": "17463b", "cost": {"gems": 35}},
-	{"id": "gold", "name": "Golden", "body": "ffcc33", "accent": "b07a10", "cost": {"gems": 80}, "metal": true},
+]
+const HORNS := [
+	{"id": "classic", "name": "Classic Beep", "sound": "horn_classic", "col": "f8b814", "cost": {}},
+	{"id": "truck", "name": "Truck Airhorn", "sound": "horn_truck", "col": "ff7a3d", "cost": {"coins": 3000, "ads": 1}},
+	{"id": "whistle", "name": "Mill Whistle", "sound": "horn_whistle", "col": "8dd8ff", "cost": {"coins": 5000, "ads": 2}},
+	{"id": "boss", "name": "Boss Blast", "sound": "horn_boss", "col": "e8b923", "cost": {"coins": 15000, "ads": 3}},
 ]
 const OUTFITS := [
 	{"id": "orange", "name": "Safety Orange", "vest": "ff7a1a", "hat": "ffd21a", "cost": {}},
@@ -237,12 +250,56 @@ const OUTFITS := [
 	{"id": "purple", "name": "Night Crew", "vest": "7d4cff", "hat": "2a2a2a", "cost": {"gems": 25}},
 ]
 const THEMES := [
-	{"id": "sunny", "name": "Sunny Day", "sky": 0, "cost": {}},
-	{"id": "sunset", "name": "Golden Sunset", "sky": 1, "cost": {"level": 6}},
-	{"id": "night", "name": "Night Shift", "sky": 2, "cost": {"gems": 30}},
+	{"id": "sunny", "name": "Classic Teixeira", "sky": 0, "cost": {}},
+	{"id": "night", "name": "Night Shift Neon", "sky": 2, "cost": {"coins": 10000, "ads": 2}},
+	{"id": "sunset", "name": "Sunset Gold", "sky": 1, "cost": {"coins": 6000, "ads": 1}},
+	{"id": "modern", "name": "Clean Modern", "sky": 5, "cost": {"coins": 8000, "ads": 2}},
 	{"id": "winter", "name": "Winter Mill", "sky": 3, "cost": {"ads": 2}},
 	{"id": "sakura", "name": "Sakura Spring", "sky": 4, "cost": {"gems": 45}},
 ]
+const THEME_COLS := [Color("6fb8ff"), Color("ffb347"), Color("1a1f4a"), Color("e8f4ff"), Color("ffb3d1"), Color("f2f5f8")]
+
+# ---------------------------------------------------------------- v2.2: Mill Rush
+const RUSH_DUR := 13.0
+const RUSH_GAIN := {"bale": 0.09, "combo": 0.025, "fast": 0.05, "bust": 0.3, "fix": 0.06, "vip": 0.25, "ship": 0.04}
+
+# ---------------------------------------------------------------- v2.2: VIP rush orders
+const VIP_ORDERS := [
+	{"id": "paris", "name": "Paris Silk Express", "flag": "FR", "col": "ff6fb5", "share": 0.16, "t": 32.0, "cash": 1.0},
+	{"id": "milan", "name": "Milan Denim Rush", "flag": "IT", "col": "3f6fd8", "share": 0.18, "t": 34.0, "cash": 1.15},
+	{"id": "tokyo", "name": "Tokyo Cashmere Drop", "flag": "JP", "col": "e8c48a", "share": 0.2, "t": 36.0, "cash": 1.35},
+]
+
+static func vip_reward(level: int, order: Dictionary) -> int:
+	return int((180.0 + level * 22.0) * float(order.get("cash", 1.0)))
+
+# ---------------------------------------------------------------- v2.2: fabric lines
+const FABRICS := [
+	{"id": "cotton", "name": "Cotton", "from": 1, "bale": "f4f1ea", "spool": "ffffff", "value": 1.0},
+	{"id": "denim", "name": "Denim", "from": 15, "bale": "5f86c8", "spool": "2f56a8", "value": 1.2},
+	{"id": "silk", "name": "Silk", "from": 30, "bale": "f6c6dc", "spool": "ff7ab8", "value": 1.45},
+	{"id": "cashmere", "name": "Cashmere", "from": 45, "bale": "e3c79a", "spool": "c89a5a", "value": 1.75},
+]
+
+static func fabric_index(level: int) -> int:
+	var idx := 0
+	for i in FABRICS.size():
+		if level >= int(FABRICS[i]["from"]):
+			idx = i
+	return idx
+
+static func fabric_for(level: int) -> Dictionary:
+	return FABRICS[fabric_index(level)]
+
+# ---------------------------------------------------------------- v2.2: rival showdowns
+static func is_showdown(level: int) -> bool:
+	return level >= 5 and level % 10 == 5
+
+static func showdown_rival(level: int) -> String:
+	return "Rui" if level < 30 else "FioNorte"
+
+static func showdown_prize(level: int) -> Dictionary:
+	return {"coins": 600 + level * 40, "gems": 8 + level / 10 * 2}
 
 static func find_item(list: Array, id: String) -> Dictionary:
 	for it in list:

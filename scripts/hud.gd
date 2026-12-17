@@ -185,6 +185,189 @@ var hold_t := 0.0
 var p1_lbl: Label
 var p2_lbl: Label
 
+# ---------------------------------------------------------------- v2.2 widgets
+class RushMeter extends Control:
+	var v := 0.0
+	var active := false
+	var font: Font
+	var _t := 0.0
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var pulse := 0.5 + 0.5 * sin(_t * (14.0 if active else 4.0))
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color("1a2340")
+		bg.set_corner_radius_all(16)
+		bg.set_border_width_all(3)
+		bg.border_color = Color("ffd21a").lerp(Color("ff3fd0"), pulse) if active else Color(0, 0, 0, 0.4)
+		draw_style_box(bg, Rect2(Vector2.ZERO, size))
+		var inner := Rect2(Vector2(10, 34), Vector2(w - 20, h - 64))
+		draw_rect(inner, Color("0c1226"))
+		var fh := inner.size.y * clampf(v, 0.0, 1.0)
+		if fh > 0.5:
+			var steps := 12
+			for i in steps:
+				var y0 := inner.end.y - fh * float(i + 1) / steps
+				var c := Color("ff7a1a").lerp(Color("ffe14a"), float(i) / steps)
+				if active:
+					c = c.lerp(Color("ffffff"), 0.25 * pulse)
+				draw_rect(Rect2(Vector2(inner.position.x, y0), Vector2(inner.size.x, fh / steps + 0.5)), c)
+		for k in 4:
+			var yy := inner.position.y + inner.size.y * (k + 1) / 5.0
+			draw_line(Vector2(inner.position.x, yy), Vector2(inner.end.x, yy), Color(1, 1, 1, 0.18), 1.0)
+		if font:
+			var txt := "RUSH"
+			draw_string_outline(font, Vector2(0, 26), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 20, 6, Color(0, 0, 0, 0.6))
+			draw_string(font, Vector2(0, 26), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 20, Color("ffd21a"))
+			var pct := "%d%%" % int(v * 100.0)
+			if active:
+				pct = "GO!"
+			draw_string_outline(font, Vector2(0, h - 9), pct, HORIZONTAL_ALIGNMENT_CENTER, w, 20, 6, Color(0, 0, 0, 0.6))
+			draw_string(font, Vector2(0, h - 9), pct, HORIZONTAL_ALIGNMENT_CENTER, w, 20, Color.WHITE)
+
+class RushGlow extends Control:
+	var on := false
+	var _t := 0.0
+	func _process(delta: float) -> void:
+		_t += delta
+		if on:
+			queue_redraw()
+	func _draw() -> void:
+		if not on:
+			return
+		var p := 0.5 + 0.5 * sin(_t * 10.0)
+		var gold := Color(1.0, 0.82, 0.1, 0.22 + 0.25 * p)
+		var mag := Color(1.0, 0.25, 0.8, 0.18 + 0.2 * (1.0 - p))
+		for i in 6:
+			var inset := float(i) * 7.0
+			var c := gold.lerp(mag, float(i) / 6.0)
+			c.a *= 1.0 - float(i) / 6.0
+			draw_rect(Rect2(Vector2(inset, inset), size - Vector2(inset, inset) * 2.0), c, false, 8.0)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 0.85, 0.2, 0.05 * p))
+
+class DualBar extends Control:
+	var a := 0.0
+	var b := 0.0
+	var col_a := Color("ffd21a")
+	var col_b := Color("ff4a6a")
+	func _draw() -> void:
+		var h := size.y * 0.5 - 3.0
+		draw_rect(Rect2(Vector2(0, 0), Vector2(size.x, h)), Color("0c1226"))
+		draw_rect(Rect2(Vector2(0, h + 6.0), Vector2(size.x, h)), Color("0c1226"))
+		draw_rect(Rect2(Vector2(0, 0), Vector2(size.x * clampf(a, 0.0, 1.0), h)), col_a)
+		draw_rect(Rect2(Vector2(0, h + 6.0), Vector2(size.x * clampf(b, 0.0, 1.0), h)), col_b)
+
+var rush_meter: RushMeter
+var rush_glow: RushGlow
+var b_horn: TButton
+var vip_panel: Panel
+var vip_title: Label
+var vip_info: Label
+var vip_bar: DualBar
+var vip_time_btn: Button
+var vip_x2_btn: Button
+var sd_panel: Panel
+var sd_lbl: Label
+var sd_bar: DualBar
+
+func _build_v22() -> void:
+	rush_glow = RushGlow.new()
+	rush_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rush_glow.set_anchors_preset(Control.PRESET_FULL_RECT)
+	play_ui.add_child(rush_glow)
+	play_ui.move_child(rush_glow, 0)
+	rush_meter = RushMeter.new()
+	rush_meter.font = font
+	rush_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_ui.add_child(rush_meter)
+	_place(rush_meter, Control.PRESET_TOP_LEFT, Vector2(14, 250), Vector2(64, 196))
+	b_horn = _tb(play_ui, "HORN", "horn", Color("e0892a"), Control.PRESET_BOTTOM_LEFT, Vector2(436, -110), Vector2(104, 84))
+	b_horn.font_size = 18
+	b_horn.pressed.connect(func() -> void: game.honk())
+	# VIP rush order panel
+	vip_panel = Panel.new()
+	vip_panel.add_theme_stylebox_override("panel", _style(Color("3a1d6e")))
+	play_ui.add_child(vip_panel)
+	_place(vip_panel, Control.PRESET_CENTER_TOP, Vector2(-230, 150), Vector2(460, 112))
+	vip_title = _label(vip_panel, "VIP", 24, Color("ffe14a"))
+	vip_title.position = Vector2(10, 4)
+	vip_title.size = Vector2(440, 30)
+	vip_info = _label(vip_panel, "", 18, Color.WHITE)
+	vip_info.position = Vector2(10, 32)
+	vip_info.size = Vector2(300, 24)
+	vip_bar = DualBar.new()
+	vip_bar.col_a = Color("7fe8ff")
+	vip_bar.col_b = Color("ffb020")
+	vip_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vip_panel.add_child(vip_bar)
+	vip_bar.position = Vector2(14, 60)
+	vip_bar.size = Vector2(290, 36)
+	vip_time_btn = _button(vip_panel, "AD +10s", Color("8a5cff"), func() -> void: game.meta._rewarded("vip_time"), 18, Vector2(130, 44))
+	vip_time_btn.position = Vector2(318, 34)
+	vip_time_btn.size = Vector2(130, 44)
+	vip_x2_btn = _button(vip_panel, "AD x2 PAY!", Color("33b249"), func() -> void: game.meta._rewarded("vip_double"), 18, Vector2(130, 44))
+	vip_x2_btn.position = Vector2(318, 34)
+	vip_x2_btn.size = Vector2(130, 44)
+	vip_panel.visible = false
+	# rival showdown dual bar
+	sd_panel = Panel.new()
+	sd_panel.add_theme_stylebox_override("panel", _style(Color("6e1d2e")))
+	play_ui.add_child(sd_panel)
+	_place(sd_panel, Control.PRESET_CENTER_TOP, Vector2(-230, 88), Vector2(460, 58))
+	sd_lbl = _label(sd_panel, "YOU vs RIVAL", 18, Color.WHITE)
+	sd_lbl.position = Vector2(8, 2)
+	sd_lbl.size = Vector2(444, 22)
+	sd_bar = DualBar.new()
+	sd_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sd_panel.add_child(sd_bar)
+	sd_bar.position = Vector2(14, 26)
+	sd_bar.size = Vector2(432, 26)
+	sd_panel.visible = false
+
+func rush_fx(on: bool) -> void:
+	rush_glow.on = on
+	rush_glow.queue_redraw()
+	rush_meter.active = on
+	if on:
+		rush_meter.pivot_offset = rush_meter.size * 0.5
+		var tw := rush_meter.create_tween()
+		tw.tween_property(rush_meter, "scale", Vector2(1.3, 1.3), 0.12)
+		tw.tween_property(rush_meter, "scale", Vector2.ONE, 0.25)
+
+func _update_v22(_delta: float) -> void:
+	rush_meter.v = float(game.rush)
+	var ev: Dictionary = game.event
+	var is_vip := String(ev.get("type", "")) == "vip"
+	var x2_open := float(game.vip_x2_t) > 0.0
+	vip_panel.visible = is_vip or x2_open
+	if is_vip:
+		var need := maxf(1.0, float(ev["need"]))
+		vip_title.text = String(ev.get("name", "VIP ORDER"))
+		vip_info.text = "%d / %d kg   %ds" % [int(ev.get("got", 0.0)), int(need), int(maxf(0.0, float(ev["t"])))]
+		vip_bar.a = float(ev.get("got", 0.0)) / need
+		vip_bar.b = float(ev["t"]) / maxf(1.0, float(ev.get("t0", 30.0)))
+		vip_bar.queue_redraw()
+		vip_time_btn.visible = not bool(ev.get("extended", false))
+		vip_x2_btn.visible = false
+	elif x2_open:
+		vip_title.text = "VIP DELIVERED!  +%d" % int(game.vip_last_pay)
+		vip_info.text = "Double it?  %ds" % int(ceil(float(game.vip_x2_t)))
+		vip_bar.a = 1.0
+		vip_bar.b = float(game.vip_x2_t) / 6.0
+		vip_bar.queue_redraw()
+		vip_time_btn.visible = false
+		vip_x2_btn.visible = true
+	sd_panel.visible = bool(game.showdown)
+	if game.showdown:
+		var q := maxf(1.0, float(game.cfg["quota"]))
+		sd_lbl.text = "YOU %d kg   vs   %s %d kg" % [int(game.kg), String(game.rival_name).to_upper(), int(game.rival_kg)]
+		sd_bar.a = float(game.kg) / q
+		sd_bar.b = float(game.rival_kg) / q
+		sd_bar.queue_redraw()
+
 func build(g: Node) -> void:
 	game = g
 	font = load("res://fonts/LilitaOne-Regular.ttf") as Font
@@ -198,6 +381,7 @@ func build(g: Node) -> void:
 	root.theme = th
 	_build_play()
 	_build_v2()
+	_build_v22()
 	_build_versus()
 	_build_howto()
 	_build_pause()
@@ -651,6 +835,7 @@ func _update_v2(delta: float) -> void:
 	else:
 		combo_lbl.visible = false
 		combo_bar.visible = false
+	_update_v22(delta)
 	event_lbl.text = game.event_text()
 	event_lbl.add_theme_color_override("font_color", Color("ffd21a") if fmod(Time.get_ticks_msec() / 1000.0, 0.6) < 0.3 else Color("ffffff"))
 	boost_lbl.text = game.boost_text()

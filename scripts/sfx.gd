@@ -36,6 +36,17 @@ func _ready() -> void:
 	streams["bell"] = _tone([1318.0, 1760.0, 2637.0], 0.6, 0.35, "sine", 6.0)
 	streams["unlock"] = _arp([392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1568.0, 2093.0], 0.07, 0.36)
 	streams["fix"] = _arp([880.0, 1320.0, 1760.0], 0.05, 0.35)
+	# v2.2: custom horns + Mill Rush sounds (all procedural)
+	streams["horn_classic"] = _beeps([1150.0, 1450.0], 0.16, 0.07, 2, 0.32)
+	streams["horn_truck"] = _sustain([233.0, 294.0, 349.0], 1.0, 0.42, "saw", 5.5, 0.012, 0.03)
+	streams["horn_whistle"] = _sustain([880.0, 1318.0, 1760.0], 1.1, 0.32, "sine", 6.0, 0.006, 0.18, 0.08)
+	streams["horn_boss"] = _sustain([98.0, 147.0, 196.0, 247.0], 1.3, 0.48, "square", 3.0, 0.02, 0.02, 0.0, true)
+	streams["crunch"] = _noise(0.22, 0.75, 0.55, 14.0)
+	streams["cheer"] = _cheer()
+	streams["rush"] = _arp([392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1568.0, 2093.0, 2637.0], 0.045, 0.4, "square")
+	streams["rush_end"] = _arp([1046.5, 783.99, 659.25, 523.25], 0.07, 0.3)
+	streams["sparkle"] = _arp([2093.0, 2637.0, 3136.0, 2637.0, 3520.0], 0.035, 0.22)
+	streams["spin_win"] = _arp([523.25, 783.99, 1046.5, 1568.0, 2093.0], 0.06, 0.38)
 	music = AudioStreamPlayer.new()
 	music.volume_db = -11.0
 	add_child(music)
@@ -156,6 +167,70 @@ func _arp(freqs: Array, step: float, vol: float, shape := "sine") -> AudioStream
 		var f: float = freqs[k]
 		var env := exp(-lt * 7.0) * minf(1.0, lt * 300.0) * minf(1.0, (dur - t) * 30.0)
 		s[i] = (_osc(shape, t * f) * 0.8 + _osc("sine", t * f * 2.0) * 0.2) * env * vol
+	return _wav(s)
+
+# sustained horn-like chord with vibrato, an attack/release envelope and optional breath noise
+func _sustain(freqs: Array, dur: float, vol: float, shape: String, vib_hz: float, vib_amt: float, release: float, breath := 0.0, wah := false) -> AudioStreamWAV:
+	var n := int(dur * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var phases: Array[float] = []
+	for f in freqs:
+		phases.append(0.0)
+	var y := 0.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		var vib := 1.0 + sin(t * TAU * vib_hz) * vib_amt
+		for k in freqs.size():
+			phases[k] += float(freqs[k]) * vib / RATE
+			v += _osc(shape, phases[k])
+		v /= float(freqs.size())
+		if breath > 0.0:
+			y = lerpf(y, randf_range(-1.0, 1.0), 0.6)
+			v += y * breath
+		if wah:
+			var cut := 0.08 + 0.25 * (0.5 + 0.5 * sin(t * 5.0))
+			lp = lerpf(lp, v, cut)
+			v = lp * 1.6
+		var env := minf(1.0, t / 0.04) * minf(1.0, (dur - t) / maxf(release, 0.05))
+		s[i] = clampf(v * env * vol, -1.0, 1.0)
+	return _wav(s)
+
+func _beeps(freqs: Array, beep: float, gap: float, times: int, vol: float) -> AudioStreamWAV:
+	var dur := (beep + gap) * times + 0.05
+	var n := int(dur * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var k := int(t / (beep + gap))
+		var lt := t - k * (beep + gap)
+		if k >= times or lt > beep:
+			continue
+		var v := 0.0
+		for f in freqs:
+			v += _osc("square", t * float(f)) * 0.6 + _osc("sine", t * float(f)) * 0.4
+		var env := minf(1.0, lt * 200.0) * minf(1.0, (beep - lt) * 80.0)
+		s[i] = v / float(freqs.size()) * env * vol
+	return _wav(s)
+
+func _cheer() -> AudioStreamWAV:
+	var dur := 1.4
+	var n := int(dur * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var y := 0.0
+	var y2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		y = lerpf(y, randf_range(-1.0, 1.0), 0.35)
+		y2 = lerpf(y2, y, 0.25)
+		var trem := 0.7 + 0.3 * sin(t * TAU * (7.0 + sin(t * 3.0) * 2.0))
+		var env := minf(1.0, t / 0.25) * minf(1.0, (dur - t) / 0.6)
+		var whistle := sin(t * TAU * (1800.0 + 400.0 * minf(t * 3.0, 1.0))) * 0.15 * maxf(0.0, 1.0 - absf(t - 0.5) * 4.0)
+		s[i] = ((y - y2) * 1.4 * trem + whistle) * env * 0.45
 	return _wav(s)
 
 func _noise(dur: float, vol: float, bright: float, decay: float) -> AudioStreamWAV:

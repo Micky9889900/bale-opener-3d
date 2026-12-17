@@ -22,6 +22,8 @@ var vest_col := Color("ff7a1a")
 var hat_col := Color("ffd21a")
 var truck_upg := 0
 var truck_cap := 6
+var fabric := 0                 # v2.2 fabric line index (Econ.FABRICS)
+var dust: Array[CPUParticles3D] = []
 
 func build(sky: int, outfit: Dictionary = {}) -> void:
 	theme = sky
@@ -37,6 +39,7 @@ func build(sky: int, outfit: Dictionary = {}) -> void:
 	_operator()
 	_lines()
 	_lamps(sky)
+	_factory_fx(sky)
 	_clouds()
 	_walls()
 	_weather()
@@ -105,6 +108,18 @@ func _environment(sky: int) -> void:
 		sun.light_energy = 1.12
 		env.ambient_light_energy = 0.52
 		env.ambient_light_color = Color("e0ccd8")
+	elif sky == 5:
+		# Clean Modern: crisp white daylight, cool neutral palette
+		sm.sky_top_color = Color("8cc8ff")
+		sm.sky_horizon_color = Color("f4fbff")
+		sm.ground_horizon_color = Color("e8eef2")
+		sm.ground_bottom_color = Color("9fb4a0")
+		sun.light_color = Color("ffffff")
+		sun.light_energy = 1.2
+		env.ambient_light_energy = 0.62
+		env.ambient_light_color = Color("e6edf5")
+		env.adjustment_saturation = 1.0
+		env.tonemap_exposure = 0.98
 	else:
 		sm.sky_top_color = Color("0c1636")
 		sm.sky_horizon_color = Color("2a3d72")
@@ -122,6 +137,10 @@ func _environment(sky: int) -> void:
 
 func _island() -> void:
 	var concrete := U.tex_mat("concrete", Color(1, 1, 1), U.noise_tex("concrete", 0.04, Color("6f757d"), Color("878d95"), 4), 0.35, 0.92)
+	if theme == 5:
+		concrete = U.tex_mat("concrete_m", Color(1, 1, 1), U.noise_tex("concrete_m", 0.04, Color("a8afb6"), Color("bfc5cc"), 4), 0.35, 0.6)
+	elif theme == 1:
+		concrete = U.tex_mat("concrete_s", Color(1, 1, 1), U.noise_tex("concrete_s", 0.04, Color("80746a"), Color("9a8d80"), 4), 0.35, 0.92)
 	var grass := U.tex_mat("grass", Color(1, 1, 1), U.noise_tex("grass", 0.06, Color("4f9d39"), Color("79c34f"), 3), 0.5, 1.0)
 	if theme == 3:
 		grass = U.tex_mat("snow", Color(1, 1, 1), U.noise_tex("snow", 0.06, Color("dfe8f2"), Color("ffffff"), 3), 0.6, 1.0)
@@ -509,6 +528,80 @@ func _lamps(sky: int) -> void:
 			add_child(l)
 			lamps.append(l)
 
+# v2.2: warm industrial pendant lamps, floating cotton dust, neon accents for the night theme
+func _factory_fx(sky: int) -> void:
+	var warm := Color("ffc982")
+	if sky == 5:
+		warm = Color("f4f8ff")
+	elif sky == 2:
+		warm = Color("ffb870")
+	var shade := U.mat(Color("2d3138"), 0.45, 0.6)
+	var bulb := U.mat(warm, 0.2, 0.0, 3.0)
+	var cable := U.mat(Color("1b1c1f"), 0.8)
+	for lp: Vector3 in [Vector3(3.6, 0, -3.0), Vector3(7.4, 0, -3.0), Vector3(17.5, 0, -3.1), Vector3(24.0, 0, -3.1), Vector3(21.0, 0, 2.4)]:
+		var top := lp + Vector3(0, 4.6, 0)
+		U.add_cyl(self, 0.012, 1.0, top + Vector3(0, 0.5, 0), cable, Vector3.ZERO, -1.0, 4)
+		U.add_cyl(self, 0.34, 0.26, top, shade, Vector3.ZERO, 0.06, 12)
+		U.add_sphere(self, 0.1, top + Vector3(0, -0.12, 0), bulb, Vector3.ONE, 8)
+		var l := OmniLight3D.new()
+		l.position = top + Vector3(0, -0.4, 0)
+		l.light_color = warm
+		l.light_energy = 1.4 if sky == 2 else (0.55 if sky == 5 else 0.8)
+		l.omni_range = 6.0
+		l.omni_attenuation = 1.4
+		add_child(l)
+		lamps.append(l)
+	if sky == 2:
+		var cy := U.mat(Color("00e5ff"), 0.3, 0.0, 3.5)
+		var mg := U.mat(Color("ff3fd0"), 0.3, 0.0, 3.5)
+		U.flat(self, Vector2(10.0, 0.08), Vector3(5.6, 0.02, -1.55), mg)
+		U.flat(self, Vector2(10.0, 0.08), Vector3(5.6, 0.02, -4.45), cy)
+		U.flat(self, Vector2(0.08, 16.6), Vector3(13.85, 0.02, 0), cy)
+		U.flat(self, Vector2(16.0, 0.08), Vector3(22.0, 0.02, -3.2), mg)
+		for nl in [[Vector3(-3.4, 2.4, -3.2), Color("ff3fd0")], [Vector3(10.5, 2.4, -1.0), Color("00e5ff")], [Vector3(22.0, 2.6, -3.2), Color("b44cff")]]:
+			var o := OmniLight3D.new()
+			o.position = nl[0]
+			o.light_color = nl[1]
+			o.light_energy = 1.6
+			o.omni_range = 7.0
+			add_child(o)
+			lamps.append(o)
+	# floating cotton dust / fibre particles over the bale line and the spinning hall
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.06, 0.06)
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	dm.vertex_color_use_as_albedo = true
+	dm.albedo_color = Color(1, 1, 1, 0.75) if sky != 2 else Color(0.85, 0.95, 1.0, 0.9)
+	qm.material = dm
+	for area in [[Vector3(5.5, 1.6, -2.6), Vector3(5.5, 1.4, 1.6), 46], [Vector3(21.5, 1.8, -1.0), Vector3(8.0, 1.6, 5.5), 50]]:
+		var p := CPUParticles3D.new()
+		p.mesh = qm
+		p.amount = int(area[2])
+		p.lifetime = 6.0
+		p.preprocess = 6.0
+		p.position = area[0]
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = area[1]
+		p.direction = Vector3(0.3, 1, 0)
+		p.spread = 70.0
+		p.gravity = Vector3(0.05, 0.03, 0)
+		p.initial_velocity_min = 0.03
+		p.initial_velocity_max = 0.16
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.6
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 0))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.2, Color(1, 1, 1, 0.8))
+		g.add_point(0.8, Color(1, 1, 1, 0.6))
+		p.color_ramp = g
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(p)
+		dust.append(p)
+
 func _clouds() -> void:
 	var cm := U.mat(Color(1, 1, 1), 1.0)
 	var rng := RandomNumberGenerator.new()
@@ -529,9 +622,34 @@ func _walls() -> void:
 	# invisible fence: the bale yard ends at the spinning hall line
 	U.solid(self, Vector3(0.6, 3.0, 17.0), Vector3(14.0, 1.5, 0))
 
+# v2.2: bale colour per fabric line (cotton -> denim -> silk -> cashmere)
+func fabric_material() -> Material:
+	if fabric <= 0:
+		return U.cotton_mat()
+	var f: Dictionary = Econ.FABRICS[clampi(fabric, 0, Econ.FABRICS.size() - 1)]
+	var c := Color(String(f["bale"]))
+	return U.tex_mat("bale_" + String(f["id"]), Color(1, 1, 1), U.noise_tex("bale_" + String(f["id"]), 0.09, c.darkened(0.12), c.lightened(0.12), 4), 1.6, 0.85 if String(f["id"]) != "silk" else 0.45)
+
+var _fwrap: Dictionary = {}
+
+func fabric_wrap() -> Material:
+	if fabric <= 0:
+		return U.wrap_mat()
+	if _fwrap.has(fabric):
+		return _fwrap[fabric]
+	var f: Dictionary = Econ.FABRICS[clampi(fabric, 0, Econ.FABRICS.size() - 1)]
+	var m := U.wrap_mat().duplicate() as StandardMaterial3D
+	var c := Color(String(f["spool"]))
+	m.albedo_color = Color(c.r, c.g, c.b, maxf(m.albedo_color.a, 0.35))
+	_fwrap[fabric] = m
+	return m
+
 func spawn_bale(pos: Vector3, rot_y: float) -> Bale:
 	var b := Bale.new()
 	add_child(b)
+	if fabric > 0 and b.core:
+		b.core.material_override = fabric_material()
+		b.wrap_mi.material_override = fabric_wrap()
 	b.position = pos
 	b.rotation.y = rot_y
 	b.base_y = pos.y

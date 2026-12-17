@@ -30,6 +30,9 @@ var accent_col := Color("2d3138")
 var vest_col := Color("ff7a1a")
 var hat_col := Color("ffd21a")
 var metal_skin := false
+var finish := ""                 # v2.2 garage finish: gold / neon / rust / chrome / race
+var glow_col := Color(0, 0, 0, 0)
+var rush_mult := 1.0             # v2.2 Mill Rush speed bonus
 var speed_mult := 1.0
 var lift_mult := 1.0
 var fork_bonus := 0.0
@@ -38,6 +41,53 @@ var broken := 0.0
 var player := 0
 var sounds := true
 var smoke: CPUParticles3D
+
+func _finish_details() -> void:
+	match finish:
+		"race":
+			var wh := U.mat(Color("ffffff"), 0.35)
+			for sx in [-0.17, 0.17]:
+				U.add_box(self, Vector3(0.14, 0.02, 1.72), Vector3(sx, 0.785, 0.15), wh, 0.0)
+			for sx2 in [-0.565, 0.565]:
+				U.add_box(self, Vector3(0.02, 0.07, 1.6), Vector3(sx2, 0.6, 0.15), wh, 0.0)
+				U.add_box(self, Vector3(0.02, 0.2, 0.26), Vector3(sx2, 0.5, 0.3), U.mat(Color("ffffff"), 0.4), 0.02)
+			U.add_box(self, Vector3(0.9, 0.05, 0.16), Vector3(0, 1.05, 1.24), U.mat(Color("1c1c1c"), 0.4), 0.01)
+		"rust":
+			var rs := [U.mat(Color("6b3518"), 1.0), U.mat(Color("c27a3a"), 1.0), U.mat(Color("4d4640"), 1.0)]
+			var spots := [Vector3(-0.565, 0.6, -0.3), Vector3(0.565, 0.45, 0.5), Vector3(-0.565, 0.42, 0.7), Vector3(0.565, 0.66, -0.4), Vector3(0.2, 0.785, -0.2), Vector3(-0.25, 0.785, 0.6)]
+			for i in spots.size():
+				var sp: Vector3 = spots[i]
+				var sz := Vector3(0.02, 0.16 + 0.05 * (i % 3), 0.22 + 0.06 * (i % 2)) if absf(sp.x) > 0.5 else Vector3(0.24, 0.02, 0.18)
+				U.add_box(self, sz, sp, rs[i % 3], 0.0)
+		"neon":
+			var gm := U.mat(glow_col, 0.3, 0.0, 3.2)
+			for sx in [-0.575, 0.575]:
+				U.add_box(self, Vector3(0.025, 0.05, 1.72), Vector3(sx, 0.3, 0.15), gm, 0.0)
+				U.add_box(self, Vector3(0.025, 0.04, 1.5), Vector3(sx, 0.74, 0.15), gm, 0.0)
+			U.add_box(self, Vector3(1.12, 0.03, 0.03), Vector3(0, 2.12, -0.62), gm, 0.0)
+			U.add_box(self, Vector3(1.12, 0.03, 0.03), Vector3(0, 2.12, 0.84), gm, 0.0)
+			var ul := OmniLight3D.new()
+			ul.light_color = glow_col
+			ul.light_energy = 1.6
+			ul.omni_range = 2.6
+			ul.position = Vector3(0, 0.15, 0.15)
+			add_child(ul)
+		"chrome":
+			var gold := U.mat(Color("e8b923"), 0.2, 0.9)
+			for sx in [-0.565, 0.565]:
+				U.add_box(self, Vector3(0.025, 0.04, 1.7), Vector3(sx, 0.66, 0.15), gold, 0.0)
+			U.add_box(self, Vector3(0.3, 0.12, 0.03), Vector3(0, 0.62, 1.275), gold, 0.01)
+			U.add_sphere(self, 0.05, Vector3(0, 2.15, 0.11), gold)
+		"gold":
+			var sh := U.mat(Color("fff2b0"), 0.15, 0.9, 0.6)
+			for sx in [-0.565, 0.565]:
+				U.add_box(self, Vector3(0.02, 0.05, 1.6), Vector3(sx, 0.62, 0.15), sh, 0.0)
+			# little crown on the canopy
+			var crown := U.mat(Color("ffd21a"), 0.2, 0.9, 0.4)
+			U.add_cyl(self, 0.16, 0.08, Vector3(0, 2.17, 0.11), crown, Vector3.ZERO, -1.0, 10)
+			for k in 5:
+				var a := k * TAU / 5.0
+				U.add_cyl(self, 0.035, 0.12, Vector3(cos(a) * 0.13, 2.26, 0.11 + sin(a) * 0.13), crown, Vector3.ZERO, 0.0, 6)
 
 func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
@@ -54,6 +104,11 @@ func _ready() -> void:
 func _build() -> void:
 	var yellow := U.mat(body_col, 0.25 if metal_skin else 0.42, 0.75 if metal_skin else 0.05)
 	var dark := U.mat(accent_col, 0.55, 0.3)
+	if finish == "rust":
+		yellow = U.mat(body_col, 0.95, 0.15)
+		dark = U.mat(accent_col, 0.9, 0.2)
+	elif finish == "chrome" or finish == "gold":
+		dark = U.mat(accent_col, 0.22, 0.85)
 	var black := U.mat(Color("1b1c1f"), 0.85)
 	var steel := U.mat(Color("aab0b8"), 0.4, 0.35)
 	var fork_m := U.mat(Color("3a3e45"), 0.5, 0.5)
@@ -65,6 +120,7 @@ func _build() -> void:
 	U.add_box(self, Vector3(0.5, 0.48, 0.12), Vector3(0, 1.08, 0.27), black, 0.05)
 	U.add_cyl(self, 0.035, 0.45, Vector3(0, 0.98, -0.38), dark, Vector3(-0.5, 0, 0))
 	U.add_cyl(self, 0.16, 0.04, Vector3(0, 1.18, -0.3), black, Vector3(-1.0, 0, 0))
+	_finish_details()
 	var vest := U.mat(vest_col, 0.7)
 	U.add_box(self, Vector3(0.42, 0.46, 0.3), Vector3(0, 1.14, 0.04), vest, 0.13)
 	U.add_box(self, Vector3(0.44, 0.06, 0.31), Vector3(0, 1.08, 0.04), U.mat(Color("e8f0f0"), 0.3, 0.0, 0.4), 0.02)
@@ -173,7 +229,7 @@ func _physics_process(delta: float) -> void:
 			want = wrapf(ang + PI, -PI, PI)
 		turn = clampf(want * 4.0, -TURN_RATE, TURN_RATE)
 		var f := clampf(1.0 - absf(want) / 1.7, 0.18, 1.0)
-		var mx := MAX_SPEED * speed_mult * boost
+		var mx := MAX_SPEED * speed_mult * boost * rush_mult
 		if carried and fork_h > 1.0:
 			mx *= 0.6
 		target = mx * mag * f * (-0.7 if rev else 1.0)

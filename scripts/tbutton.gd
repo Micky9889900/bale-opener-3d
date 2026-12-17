@@ -134,6 +134,10 @@ func _icon(kind: String, c: Vector2, s: float, col: Color) -> void:
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s * 1.05), c + Vector2(s * 1.1, s * 0.85), c + Vector2(-s * 1.1, s * 0.85)]), Color("ffe14a"))
 			draw_rect(Rect2(c + Vector2(-3, -s * 0.5), Vector2(6, s * 0.75)), Color(0.15, 0.1, 0.1))
 			draw_circle(c + Vector2(0, s * 0.55), 3.5, Color(0.15, 0.1, 0.1))
+		"horn":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.9, -s * 0.3), c + Vector2(-s * 0.4, -s * 0.3), c + Vector2(s * 0.7, -s * 0.9), c + Vector2(s * 0.7, s * 0.9), c + Vector2(-s * 0.4, s * 0.3), c + Vector2(-s * 0.9, s * 0.3)]), col)
+			for k in 3:
+				draw_arc(c + Vector2(s * 0.7, 0), s * (0.35 + k * 0.28), -0.7, 0.7, 10, col, 3.0, true)
 		"swap":
 			draw_line(c + Vector2(-s, -s * 0.35), c + Vector2(s, -s * 0.35), col, 4.0)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(s * 1.1, -s * 0.35), c + Vector2(s * 0.5, -s * 0.8), c + Vector2(s * 0.5, s * 0.1)]), col)

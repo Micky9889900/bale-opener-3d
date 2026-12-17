@@ -490,6 +490,12 @@ func big_reaction(id: String, angry: bool, dur := 2.6) -> void:
 		bark_voice.stream = st
 		bark_voice.play()
 
+func hide_bark() -> void:
+	bark_t = 0.0
+	bark_card.visible = false
+	if bark_voice.playing:
+		bark_voice.stop()
+
 func hide_reaction() -> void:
 	big_t = 0.0
 	big_card.visible = false

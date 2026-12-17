@@ -66,6 +66,10 @@ var _t := 0.0
 var vest_col := Color("ff7a1a")
 var hat_col := Color("ffd21a")
 var condenser_x := 10.0
+var fabric_nodes: Array[Node3D] = []      # v2.2 fabric lines (denim / silk / cashmere)
+var fabric_rolls: Array[Node3D] = []
+var fabric_workers: Array[Node3D] = []
+var _ft := 0.0
 
 func setup(g: Node, built: int, workers: Dictionary, new_idx: int, outfit: Dictionary, cond_x: float) -> void:
 	game = g
@@ -93,6 +97,59 @@ func setup(g: Node, built: int, workers: Dictionary, new_idx: int, outfit: Dicti
 	_build_conveyors()
 	if built >= 5:
 		_build_dock()
+
+# v2.2: one extra machine lane per unlocked fabric line, each with a visible helper worker
+const FABRIC_POS := [Vector3(30.05, 0, -4.6), Vector3(30.05, 0, -1.2), Vector3(30.05, 0, 2.2)]
+
+func build_fabric_lines(upto: int) -> void:
+	for i in range(1, mini(upto, 3) + 1):
+		var f: Dictionary = Econ.FABRICS[i]
+		var n := Node3D.new()
+		n.position = FABRIC_POS[i - 1]
+		add_child(n)
+		fabric_nodes.append(n)
+		var col := Color(String(f["spool"]))
+		var frame := U.mat(Color("e9edf2"), 0.45)
+		var dark := U.mat(Color("3a3f47"), 0.5, 0.4)
+		var cloth := U.mat(col, 0.5 if String(f["id"]) != "silk" else 0.25, 0.0, 0.0)
+		U.add_box(n, Vector3(1.3, 0.12, 2.3), Vector3(0, 0.06, 0), dark, 0.03)
+		U.add_box(n, Vector3(1.2, 0.8, 0.3), Vector3(0, 0.52, -0.95), frame, 0.06)
+		U.add_box(n, Vector3(1.2, 0.8, 0.3), Vector3(0, 0.52, 0.95), frame, 0.06)
+		U.add_box(n, Vector3(0.12, 1.3, 2.0), Vector3(0.6, 0.75, 0), frame, 0.04)
+		U.add_box(n, Vector3(0.12, 1.3, 2.0), Vector3(-0.6, 0.75, 0), frame, 0.04)
+		# woven sheet running across + a big fabric roll that spins
+		U.add_box(n, Vector3(1.05, 0.02, 1.7), Vector3(0, 0.95, 0), cloth, 0.0)
+		var roll := Node3D.new()
+		roll.position = Vector3(0, 1.15, 0.75)
+		n.add_child(roll)
+		U.add_cyl(roll, 0.26, 1.08, Vector3.ZERO, cloth, Vector3(0, 0, PI / 2), -1.0, 16)
+		U.add_box(roll, Vector3(1.1, 0.06, 0.06), Vector3(0, 0.2, 0), U.mat(col.darkened(0.3), 0.6), 0.0)
+		fabric_rolls.append(roll)
+		var roll2 := Node3D.new()
+		roll2.position = Vector3(0, 1.0, -0.8)
+		n.add_child(roll2)
+		U.add_cyl(roll2, 0.14, 1.08, Vector3.ZERO, U.mat(Color("cfd5dd"), 0.3, 0.6), Vector3(0, 0, PI / 2), -1.0, 12)
+		fabric_rolls.append(roll2)
+		# spool rack with coloured spools
+		for k in 4:
+			U.add_cyl(n, 0.08, 0.22, Vector3(-0.42 + k * 0.28, 1.05, -1.0), cloth, Vector3.ZERO, 0.05, 10)
+		_light(n, Vector3(0.45, 1.45, 0.95))
+		var lab := _sign(n, String(f["name"]).to_upper() + " LINE", Vector3(0, 2.0, 0), col.lightened(0.45), 40)
+		lab = lab
+		var w := Cast3D.build("worker", false)
+		w.position = Vector3(-1.05, 0, 0.2)
+		w.rotation.y = PI / 2
+		n.add_child(w)
+		fabric_workers.append(w)
+
+func _process(delta: float) -> void:
+	if fabric_rolls.is_empty():
+		return
+	_ft += delta
+	for r in fabric_rolls:
+		r.rotation.x -= delta * 2.2
+	for i in fabric_workers.size():
+		Cast3D.animate(fabric_workers[i], _ft + i * 1.3, "think" if fmod(_ft + i * 2.0, 6.0) < 1.5 else "idle")
 
 func spinning_built() -> bool:
 	return built_n >= 5

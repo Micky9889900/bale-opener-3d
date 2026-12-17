@@ -162,14 +162,14 @@ func _build_home() -> void:
 	var t2 := UI.label(logo, GameConfig.LOGO_SUB, 40, Color("ffd21a"), HORIZONTAL_ALIGNMENT_CENTER, 12)
 	t2.add_theme_color_override("font_outline_color", Color("1d3f86"))
 	logo.set_meta("t1", t1)
-	_side_button(home, "daily", "DAILY", "star", Color("f08a24"), func() -> void: open_daily(), Vector2(16, 120), Control.PRESET_TOP_LEFT)
+	_side_button(home, "daily", "REWARDS", "star", Color("f08a24"), func() -> void: open_daily(), Vector2(16, 120), Control.PRESET_TOP_LEFT)
 	_side_button(home, "spin", "SPIN", "coin", Color("d63d8e"), func() -> void: open_spin(), Vector2(16, 202), Control.PRESET_TOP_LEFT)
 	_side_button(home, "missions", "MISSIONS", "star", Color("2f9e6a"), func() -> void: open_missions(), Vector2(16, 284), Control.PRESET_TOP_LEFT)
 	_side_button(home, "pass", "MILL PASS", "gem", Color("7d4cff"), func() -> void: open_pass(), Vector2(16, 366), Control.PRESET_TOP_LEFT)
 	_side_button(home, "story", "STORY", "star", Color("8a3fd1"), func() -> void: open_crew(), Vector2(16, 448), Control.PRESET_TOP_LEFT)
 	_side_button(home, "shop", "UPGRADES", "bolt", Color("2f6fd6"), func() -> void: open_shop("upgrades"), Vector2(16, 120), Control.PRESET_TOP_RIGHT)
 	_side_button(home, "staff", "STAFF", "coin", Color("1f8fb0"), func() -> void: open_shop("staff"), Vector2(16, 202), Control.PRESET_TOP_RIGHT)
-	_side_button(home, "style", "STYLE", "gem", Color("c0486e"), func() -> void: open_shop("style"), Vector2(16, 284), Control.PRESET_TOP_RIGHT)
+	_side_button(home, "style", "GARAGE", "gem", Color("c0486e"), func() -> void: open_garage("fork"), Vector2(16, 284), Control.PRESET_TOP_RIGHT)
 	_side_button(home, "ranks", "RANKS", "star", Color("b8860b"), func() -> void: open_ranks(), Vector2(16, 366), Control.PRESET_TOP_RIGHT)
 	play_btn = UI.button(home, "PLAY", Color("33b249"), func() -> void: game.goto_map(), 50, Vector2(420, 104))
 	UI.place(play_btn, Control.PRESET_CENTER_TOP, Vector2(0, 420), Vector2(420, 104))
@@ -185,7 +185,7 @@ func refresh_home() -> void:
 	var lv := int(save.d["unlocked"])
 	play_btn.text = "PLAY  SHIFT %d" % lv
 	special_btn.visible = save.special_available()
-	UI.badge(side_btns["daily"], 1 if save.login_available() else 0)
+	UI.badge(side_btns["daily"], 1 if daily_badge() else 0)
 	UI.badge(side_btns["spin"], 1 if save.free_spin_available() else 0)
 	UI.badge(side_btns["missions"], save.missions_ready() + save.ach_ready())
 	UI.badge(side_btns["pass"], save.pass_ready())
@@ -483,6 +483,16 @@ func open_preshift(lv: int, special := false) -> void:
 	else:
 		UI.icon_button(boost_row, "ad", "SPEED BOOST +40%", Color("8a5cff"), func() -> void:
 			_rewarded("boost:%d:%d" % [lv, 1 if special else 0]), 22, Vector2(340, 60))
+	var nr := int(save.d["rush_boosts"])
+	if nr > 0 and not c["tutorial"]:
+		if game.pending_rush:
+			UI.label(v, "MILL RUSH BOOST READY - the shift starts in RUSH!", 22, Color("ffd21a"))
+		else:
+			UI.icon_button(v, "bolt", "START IN MILL RUSH (%d left)" % nr, Color("e0892a"), func() -> void:
+				game.pending_rush = true
+				open_preshift(lv, special), 22, Vector2(460, 56)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if c.get("showdown", false) and not special:
+		UI.label(v, "RIVAL SHOWDOWN vs %s - beat them for a trophy!" % Econ.showdown_rival(lv), 22, Color("ff8aa0"))
 	if Story.rui_active(lv) and not special and not c["tutorial"]:
 		if game.spy_shield:
 			UI.label(v, "BIA IS WATCHING RUI - his first trick will be blocked!", 22, Color("ff8fc8"))
@@ -613,6 +623,8 @@ func refresh_shop() -> void:
 				list = Econ.OUTFITS
 			elif style_tab == "theme":
 				list = Econ.THEMES
+			var gb := UI.button(shop_list, "OPEN THE GARAGE  -  skins, horns & mill themes with live preview", Color("c0486e"), func() -> void: open_garage(style_tab if style_tab != "outfit" else "fork"), 22, Vector2(780, 64))
+			gb = gb
 			for it in list:
 				_style_card(style_tab, it)
 
@@ -702,46 +714,103 @@ func hire(id: String) -> void:
 
 
 # =============================================================== daily calendar
+# v2.2 Daily Rewards: 7-day login streak + daily luck wheel on one screen
+var daily_streak_row: GridContainer
+
+func daily_badge() -> bool:
+	return save.login_available() or save.free_spin_available()
+
 func open_daily() -> void:
-	var v := _modal("7-DAY LOGIN BONUS", Vector2(1000, 470))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-	v.add_child(row)
-	var day := int(save.d["login_day"]) % 7
+	var v := _modal("DAILY REWARDS", Vector2(1220, 650))
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(body)
+	# ---- left: streak calendar
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 8)
+	body.add_child(left)
+	var day := save.streak_index()
 	var avail := save.login_available()
+	var broken := avail and save.streak_broken() and int(save.d["login_day"]) > 0
+	UI.label(left, "LOGIN STREAK  -  DAY %d / 7" % (day + 1 if avail else maxi(1, day)), 26, Color("ffe14a"))
+	if broken:
+		UI.label(left, "Streak reset - you missed a day!", 18, Color("ff9a8a"))
+	else:
+		UI.label(left, "Come back every day - Day 7 is HUGE!", 18, Color("b8c8e8"))
+	daily_streak_row = GridContainer.new()
+	daily_streak_row.columns = 4
+	daily_streak_row.add_theme_constant_override("h_separation", 8)
+	daily_streak_row.add_theme_constant_override("v_separation", 8)
+	left.add_child(daily_streak_row)
 	for i in 7:
 		var r: Dictionary = Econ.LOGIN[i]
 		var col := Color("2a4478")
-		if i < day:
+		if i < day or (i == day and not avail):
 			col = Color("2f7a4a")
 		elif i == day and avail:
 			col = Color("e09a14")
-		var p := UI.panel(row, col, 18)
-		p.custom_minimum_size = Vector2(124, 230 if i < 6 else 250)
+		if i == 6 and not (i < day):
+			col = col.lerp(Color("b8860b"), 0.5)
+		var pnl := UI.panel(daily_streak_row, col, 16)
+		pnl.custom_minimum_size = Vector2(132, 150) if i < 6 else Vector2(132, 150)
 		var pv := VBoxContainer.new()
 		pv.alignment = BoxContainer.ALIGNMENT_CENTER
-		p.add_child(pv)
-		UI.label(pv, "DAY %d" % (i + 1), 26, Color.WHITE)
-		var ic := UI.Icon.new("coin" if r.has("coins") else "gem", 64)
+		pv.add_theme_constant_override("separation", 0)
+		pnl.add_child(pv)
+		UI.label(pv, "DAY %d" % (i + 1), 20, Color.WHITE)
+		var ic := UI.Icon.new("coin" if r.has("coins") and not r.has("skin") else ("gem" if not r.has("skin") else "star"), 42)
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		pv.add_child(ic)
-		UI.label(pv, UI.fmt(float(r.get("coins", r.get("gems", 0)))), 30, Color("ffe14a"))
+		var amount := ""
+		if r.has("coins") and not r.has("skin"):
+			amount = UI.fmt(float(r["coins"]))
+		elif r.has("gems") and not r.has("skin"):
+			amount = "%d gems" % int(r["gems"])
+		else:
+			amount = "MEGA PRIZE"
+		UI.label(pv, amount, 20, Color("ffe14a"))
+		if r.has("rush"):
+			UI.label(pv, "+%d RUSH" % int(r["rush"]), 15, Color("ff9ad8"))
 		if r.has("skin"):
-			UI.label(pv, "+ GOLD\nFORKLIFT", 18, Color("ffd21a"))
-		if i < day:
-			UI.label(pv, "CLAIMED", 18, Color("b8ffcc"))
+			UI.label(pv, "GOLD SKIN", 15, Color("ffd21a"))
+		if i < day or (i == day and not avail):
+			UI.label(pv, "CLAIMED", 14, Color("b8ffcc"))
 		if i == day and avail:
-			UI.pop_in(p, 0.1)
-	var b := UI.button(v, "CLAIM!" if avail else "COME BACK TOMORROW", Color("33b249") if avail else Color("4a5568"), func() -> void:
+			UI.pop_in(pnl, 0.1)
+	var b := UI.button(left, "CLAIM DAY %d!" % (day + 1) if avail else "COME BACK TOMORROW", Color("33b249") if avail else Color("4a5568"), func() -> void:
 		if not save.login_available():
-			close_modal()
 			return
 		var r2 := save.claim_login()
 		save.save_game()
-		close_modal()
-		reward_popup(r2, "DAY %d BONUS!" % ((int(save.d["login_day"]) - 1) % 7 + 1)), 32, Vector2(420, 74))
+		game.sfx.play("unlock")
+		game.juice.confetti(Vector2(380, 360), 70)
+		reward_popup(r2, "DAY %d BONUS!" % ((int(save.d["login_day"]) - 1) % 7 + 1))
+		open_daily(), 28, Vector2(420, 66))
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if int(save.d["rush_boosts"]) > 0:
+		UI.label(left, "Mill Rush boosts: %d  (use one before a shift)" % int(save.d["rush_boosts"]), 18, Color("ff9ad8"))
+	# ---- right: luck wheel
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 8)
+	body.add_child(right)
+	UI.label(right, "DAILY LUCK WHEEL", 26, Color("ffe14a"))
+	spinning = false
+	wheel = SpinWheel.new()
+	wheel.font = load("res://fonts/LilitaOne-Regular.ttf") as Font
+	wheel.sfx = game.sfx
+	wheel.custom_minimum_size = Vector2(380, 380)
+	wheel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	right.add_child(wheel)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	right.add_child(row)
+	if save.free_spin_available():
+		UI.button(row, "FREE SPIN!", Color("33b249"), func() -> void: do_spin(true), 30, Vector2(300, 70))
+	elif save.ad_spins_left() > 0:
+		UI.icon_button(row, "ad", "WATCH AD: EXTRA SPIN (%d/3)" % save.ad_spins_left(), Color("8a5cff"), func() -> void: _rewarded("spin"), 22, Vector2(420, 70))
+	else:
+		UI.label(row, "All spins used - back tomorrow!", 24, Color("cfe0ff"))
 
 # =============================================================== lucky spin
 class SpinWheel extends Control:
@@ -790,6 +859,9 @@ var wheel: SpinWheel
 var spinning := false
 
 func open_spin() -> void:
+	open_daily()
+
+func _open_spin_old() -> void:
 	var v := _modal("LUCKY SPIN", Vector2(640, 640))
 	wheel = SpinWheel.new()
 	wheel.font = load("res://fonts/LilitaOne-Regular.ttf") as Font
@@ -825,15 +897,16 @@ func do_spin(free: bool) -> void:
 		spinning = false
 		var r: Dictionary = Econ.SPIN[idx]
 		var g := {}
-		for k in ["coins", "gems", "boost"]:
+		for k in ["coins", "gems", "boost", "rush"]:
 			if r.has(k):
 				g[k] = r[k]
 		save.grant(g)
 		save.save_game()
+		game.sfx.play("spin_win")
 		if idx == 7:
 			game.juice.confetti(Vector2(640, 260), 140)
 		reward_popup(g, "JACKPOT!" if idx == 7 else "YOU WON!")
-		open_spin())
+		open_daily())
 
 # =============================================================== missions + achievements
 func open_missions(tab := "missions") -> void:
@@ -1142,6 +1215,14 @@ func show_results(r: Dictionary) -> void:
 	var stats := "Fibre:  %s / %s kg  (%d%%)%s\nBales placed:  %d     Best combo:  x%d\nYarn bobbins shipped:  %d     Safety incidents:  %d" % [UI.fmt(float(r["kg"])), UI.fmt(float(r["quota"])), int(float(r["kg"]) / maxf(float(r["quota"]), 1.0) * 100.0), "   NEW BEST!" if r.get("new_best", false) else "", int(r["bales"]), int(r["combo"]), int(r["bobbins"]), int(r["safety"])]
 	if int(r.get("sab_total", 0)) > 0:
 		stats += "\nRui's tricks stopped:  %d / %d" % [int(r["sab_caught"]), int(r["sab_total"])]
+	if int(r.get("rushes", 0)) > 0:
+		stats += "     Mill Rushes:  %d" % int(r["rushes"])
+	if r.has("showdown"):
+		var sd: Dictionary = r["showdown"]
+		if bool(sd["win"]):
+			stats += "\nSHOWDOWN WON vs %s!  TROPHY  +%d coins +%d gems" % [String(sd["name"]), int(sd["prize"].get("coins", 0)), int(sd["prize"].get("gems", 0))]
+		else:
+			stats += "\nShowdown lost: %s made %d kg vs your %d kg" % [String(sd["name"]), int(sd["rival"]), int(sd["you"])]
 	UI.label(v, stats, 24, Color("cfe0ff"))
 	var ch := HBoxContainer.new()
 	ch.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1257,6 +1338,10 @@ func on_reward(tag: String) -> void:
 			_collect_offline(2)
 		"spin":
 			do_spin(false)
+		"vip_time":
+			game.vip_add_time()
+		"vip_double":
+			game.vip_double()
 		"freegems":
 			free_gem_time = game.ads.now_s()
 			save.add_gems(5)
@@ -1272,18 +1357,24 @@ func on_reward(tag: String) -> void:
 			var kind := parts[1]
 			var id := parts[2]
 			var ap: Dictionary = save.d["ad_progress"]
-			ap[id] = int(ap.get(id, 0)) + 1
-			var list: Array = Econ.FORK_SKINS if kind == "fork" else (Econ.OUTFITS if kind == "outfit" else Econ.THEMES)
-			var it := Econ.find_item(list, id)
-			if int(ap[id]) >= int(it["cost"].get("ads", 1)):
+			var akey := ad_key(kind, id)
+			ap[akey] = int(ap.get(akey, 0)) + 1
+			var it := Econ.find_item(garage_list_for(kind), id)
+			if int(ap[akey]) >= int(it["cost"].get("ads", 1)):
 				save.give_skin(kind, id)
 				save.d["equip"][kind] = id
 				game.sfx.play("unlock")
 				game.juice.confetti(Vector2(640, 300), 70)
 				game.on_style_changed()
 				toast("Unlocked %s!" % String(it["name"]))
+				if kind == "horn":
+					game.honk(true)
 			save.save_game()
 			refresh_shop()
+			if garage_items and is_instance_valid(garage_items):
+				garage_sel = id
+				_garage_preview_build()
+				_garage_fill()
 		"pass":
 			var ti := int(parts[1])
 			(save.d["pass_ad_claimed"] as Array).append(ti)
@@ -1433,3 +1524,248 @@ func confirm_name(raw: String) -> void:
 	else:
 		open_settings()
 		toast("Your name is now %s!" % save.player_name())
+
+
+# =============================================================== v2.2 GARAGE (skins / horns / mill themes)
+var garage_tab := "fork"
+var garage_sel := ""
+var garage_preview: SubViewport
+var garage_items: VBoxContainer
+var _g_pivot: Node3D
+var _g_env: Environment
+var _g_sun: DirectionalLight3D
+var _g_coins: Label
+
+func garage_list_for(kind: String) -> Array:
+	match kind:
+		"fork":
+			return Econ.FORK_SKINS
+		"outfit":
+			return Econ.OUTFITS
+		"horn":
+			return Econ.HORNS
+	return Econ.THEMES
+
+func ad_key(kind: String, id: String) -> String:
+	return ("horn:" + id) if kind == "horn" else id
+
+func open_garage(tab := "") -> void:
+	if tab != "":
+		if tab != garage_tab:
+			garage_sel = ""
+		garage_tab = tab
+	if garage_sel == "":
+		garage_sel = String((save.d["equip"] as Dictionary).get(garage_tab, "classic"))
+	var v := _modal("GARAGE", Vector2(1220, 664))
+	var top := HBoxContainer.new()
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_theme_constant_override("separation", 10)
+	v.add_child(top)
+	for k in [["fork", "FORKLIFT SKINS"], ["horn", "HORNS"], ["theme", "MILL THEMES"]]:
+		var key: String = k[0]
+		UI.button(top, String(k[1]), Color("c0486e") if key == garage_tab else Color("4a5568"), func() -> void:
+			garage_sel = ""
+			open_garage(key), 22, Vector2(240, 52))
+	var ci := UI.Icon.new("coin", 36)
+	top.add_child(ci)
+	_g_coins = UI.label(top, UI.fmt(float(save.coins())), 28, Color("ffe14a"))
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	v.add_child(body)
+	# live 3D preview
+	var pc := SubViewportContainer.new()
+	pc.custom_minimum_size = Vector2(450, 486)
+	pc.stretch = true
+	body.add_child(pc)
+	garage_preview = SubViewport.new()
+	garage_preview.own_world_3d = true
+	garage_preview.size = Vector2i(450, 486)
+	garage_preview.msaa_3d = Viewport.MSAA_2X
+	pc.add_child(garage_preview)
+	var we := WorldEnvironment.new()
+	_g_env = Environment.new()
+	_g_env.background_mode = Environment.BG_COLOR
+	_g_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_g_env.ambient_light_color = Color("c4cbd6")
+	_g_env.ambient_light_energy = 0.55
+	_g_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_g_env.glow_enabled = true
+	_g_env.glow_intensity = 0.6
+	we.environment = _g_env
+	garage_preview.add_child(we)
+	_g_sun = DirectionalLight3D.new()
+	_g_sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0)
+	_g_sun.shadow_enabled = true
+	garage_preview.add_child(_g_sun)
+	var cam3 := Camera3D.new()
+	cam3.fov = 34.0
+	garage_preview.add_child(cam3)
+	cam3.position = Vector3(0, 3.2, 6.6)
+	cam3.look_at_from_position(cam3.position, Vector3(0, 0.9, 0), Vector3.UP)
+	var disc := U.add_cyl(garage_preview, 2.0, 0.16, Vector3(0, -0.08, 0), U.mat(Color("2a3550"), 0.5, 0.3), Vector3.ZERO, -1.0, 40)
+	disc = disc
+	U.add_cyl(garage_preview, 2.06, 0.06, Vector3(0, -0.05, 0), U.mat(Color("ffd21a"), 0.4, 0.0, 1.2), Vector3.ZERO, -1.0, 40)
+	_g_pivot = Node3D.new()
+	garage_preview.add_child(_g_pivot)
+	var tw := _g_pivot.create_tween().set_loops()
+	tw.tween_property(_g_pivot, "rotation:y", TAU, 9.0).from(0.0)
+	_garage_preview_build()
+	# item list
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(716, 486)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(sc)
+	garage_items = VBoxContainer.new()
+	garage_items.add_theme_constant_override("separation", 8)
+	sc.add_child(garage_items)
+	_garage_fill()
+
+func _garage_preview_build() -> void:
+	if _g_pivot == null or not is_instance_valid(_g_pivot):
+		return
+	for c in _g_pivot.get_children():
+		c.queue_free()
+	var fork_id := String(save.d["equip"]["fork"])
+	var theme_id := String(save.d["equip"]["theme"])
+	if garage_tab == "fork":
+		fork_id = garage_sel
+	elif garage_tab == "theme":
+		theme_id = garage_sel
+	var th := Econ.find_item(Econ.THEMES, theme_id)
+	var sky := int(th["sky"])
+	var bgc: Color = Econ.THEME_COLS[clampi(sky, 0, Econ.THEME_COLS.size() - 1)]
+	_g_env.background_color = bgc.darkened(0.35) if sky != 2 else Color("0b0f2a")
+	_g_sun.light_color = [Color("fff3de"), Color("ffc890"), Color("a9c2ff"), Color("f4f8ff"), Color("fff0f0"), Color("ffffff")][clampi(sky, 0, 5)]
+	_g_sun.light_energy = 0.55 if sky == 2 else 1.15
+	var f := Forklift.new()
+	f.game = null
+	game._skin_forklift(f, fork_id)
+	_g_pivot.add_child(f)
+	f.set_physics_process(false)
+	f.position = Vector3(0, 0, 0.1)
+	if sky == 2:
+		var o := OmniLight3D.new()
+		o.light_color = Color("ff3fd0")
+		o.light_energy = 2.0
+		o.position = Vector3(-1.6, 1.6, 1.4)
+		_g_pivot.add_child(o)
+		var o2 := OmniLight3D.new()
+		o2.light_color = Color("00e5ff")
+		o2.light_energy = 2.0
+		o2.position = Vector3(1.6, 1.6, -1.2)
+		_g_pivot.add_child(o2)
+
+func garage_preview_item(kind: String, id: String) -> void:
+	garage_sel = id
+	if kind == "horn":
+		var h := Econ.find_item(Econ.HORNS, id)
+		game.sfx.play(String(h["sound"]), 1.0, -2.0)
+		if _g_pivot and is_instance_valid(_g_pivot):
+			var tw := _g_pivot.create_tween()
+			tw.tween_property(_g_pivot, "scale", Vector3(1.08, 0.94, 1.08), 0.08)
+			tw.tween_property(_g_pivot, "scale", Vector3.ONE, 0.2)
+	else:
+		_garage_preview_build()
+	if garage_items and is_instance_valid(garage_items):
+		_garage_fill()
+
+func garage_buy(kind: String, id: String) -> bool:
+	var it := Econ.find_item(garage_list_for(kind), id)
+	if String(it["id"]) != id or save.owns(kind, id):
+		return false
+	var cost: Dictionary = it["cost"]
+	if not cost.has("coins"):
+		return false
+	if not save.spend(int(cost["coins"]), 0):
+		game.sfx.play("fail", 1.2, -6.0)
+		return false
+	save.give_skin(kind, id)
+	game.sfx.play("unlock")
+	game.juice.confetti(Vector2(640, 300), 70)
+	garage_equip(kind, id)
+	return true
+
+func garage_equip(kind: String, id: String) -> void:
+	if not save.owns(kind, id):
+		return
+	save.d["equip"][kind] = id
+	save.save_game()
+	if kind == "horn":
+		game.honk(true)
+	else:
+		game.on_style_changed()
+	garage_sel = id
+	if garage_items and is_instance_valid(garage_items):
+		_garage_preview_build()
+		_garage_fill()
+
+func _garage_fill() -> void:
+	if _g_coins and is_instance_valid(_g_coins):
+		_g_coins.text = UI.fmt(float(save.coins()))
+	for c in garage_items.get_children():
+		c.queue_free()
+	var kind := garage_tab
+	for it in garage_list_for(kind):
+		var id := String(it["id"])
+		var col := Color("888888")
+		if it.has("body"):
+			col = Color(String(it["body"]))
+		elif it.has("col"):
+			col = Color(String(it["col"]))
+		elif it.has("sky"):
+			col = Econ.THEME_COLS[clampi(int(it["sky"]), 0, Econ.THEME_COLS.size() - 1)]
+		var owned := save.owns(kind, id)
+		var cost: Dictionary = it["cost"]
+		var sub := "Owned"
+		if not owned:
+			var parts: Array[String] = []
+			if cost.has("coins"):
+				parts.append("%s coins" % UI.fmt(float(cost["coins"])))
+			if cost.has("ads"):
+				parts.append("%d videos (%d/%d)" % [int(cost["ads"]), int((save.d["ad_progress"] as Dictionary).get(ad_key(kind, id), 0)), int(cost["ads"])])
+			if cost.has("gems"):
+				parts.append("%d gems" % int(cost["gems"]))
+			if cost.has("level"):
+				parts.append("reach shift %d" % int(cost["level"]))
+			sub = "  or  ".join(parts)
+		var sel := id == garage_sel
+		var p := UI.panel(garage_items, Color("2d4a86") if sel else Color("1f335f"), 16)
+		p.custom_minimum_size = Vector2(700, 84)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		p.add_child(h)
+		h.add_child(UI.TileIcon.new("fork" if kind == "fork" else ("horn" if kind == "horn" else "theme"), col, 56.0))
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 0)
+		h.add_child(tv)
+		UI.label(tv, String(it["name"]), 25, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		UI.label(tv, sub, 16, Color("b8c8e8"), HORIZONTAL_ALIGNMENT_LEFT, 4)
+		var k2 := kind
+		UI.button(h, "PLAY" if kind == "horn" else "VIEW", Color("3a5a9a"), func() -> void: garage_preview_item(k2, id), 18, Vector2(84, 56))
+		var equipped := String(save.d["equip"].get(kind, "")) == id
+		if equipped:
+			UI.label(h, "EQUIPPED", 20, Color("8dffb0")).custom_minimum_size = Vector2(150, 56)
+		elif owned:
+			UI.button(h, "EQUIP", Color("2f6fd6"), func() -> void: garage_equip(k2, id), 20, Vector2(150, 56))
+		else:
+			if cost.has("coins"):
+				var cb := UI.icon_button(h, "coin", UI.fmt(float(cost["coins"])), Color("33b249"), func() -> void:
+					garage_buy(k2, id), 18, Vector2(130, 56))
+				cb.disabled = save.coins() < int(cost["coins"])
+			if cost.has("ads"):
+				UI.icon_button(h, "ad", "WATCH", Color("8a5cff"), func() -> void: _rewarded("skin:%s:%s" % [k2, id]), 18, Vector2(110, 56))
+			if cost.has("gems"):
+				var gb := UI.icon_button(h, "gem", str(int(cost["gems"])), Color("33b249"), func() -> void:
+					if save.spend(0, int(cost["gems"])):
+						save.give_skin(k2, id)
+						game.sfx.play("unlock")
+						garage_equip(k2, id), 18, Vector2(120, 56))
+				gb.disabled = save.gems() < int(cost["gems"])
+			if cost.has("level") and not cost.has("coins"):
+				if int(save.d["unlocked"]) >= int(cost["level"]):
+					UI.button(h, "CLAIM", Color("33b249"), func() -> void:
+						save.give_skin(k2, id)
+						garage_equip(k2, id), 18, Vector2(120, 56))
+				else:
+					UI.label(h, "LOCKED", 18, Color("a0a8b8")).custom_minimum_size = Vector2(110, 56)

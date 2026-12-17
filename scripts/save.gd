@@ -16,8 +16,14 @@ static func defaults() -> Dictionary:
 		"unlocked": 1,          # highest playable level
 		"upgrades": {},
 		"workers": {},
-		"skins": {"fork": ["classic"], "outfit": ["orange"], "theme": ["sunny"]},
-		"equip": {"fork": "classic", "outfit": "orange", "theme": "sunny"},
+		"skins": {"fork": ["classic"], "outfit": ["orange"], "theme": ["sunny"], "horn": ["classic"]},
+		"equip": {"fork": "classic", "outfit": "orange", "theme": "sunny", "horn": "classic"},
+		"rush_boosts": 0,       # v2.2: start-a-shift-in-Mill-Rush boosts
+		"rush_total": 0,
+		"trophies": 0,          # v2.2: rival showdown wins
+		"vip_done": 0,
+		"fabrics_seen": 0,
+		"daily_auto_day": 0,
 		"ad_progress": {},      # skin id -> ads watched
 		"login_day": 0,         # how many calendar days claimed (0..7 cycle)
 		"login_last": -1,       # day number last claimed
@@ -62,7 +68,17 @@ func load_game(p := PATH) -> void:
 				var pd: Dictionary = parsed
 				for k in pd.keys():
 					d[k] = pd[k]
-	# normalise types
+	# normalise types (v2.2: older saves lack the horn slot)
+	var defs := defaults()
+	if not (d["skins"] is Dictionary):
+		d["skins"] = defs["skins"]
+	if not (d["equip"] is Dictionary):
+		d["equip"] = defs["equip"]
+	for k in ["fork", "outfit", "theme", "horn"]:
+		if not (d["skins"] as Dictionary).has(k):
+			d["skins"][k] = defs["skins"][k]
+		if not (d["equip"] as Dictionary).has(k):
+			d["equip"][k] = defs["equip"][k]
 	d["coins"] = int(d["coins"])
 	d["gems"] = int(d["gems"])
 	d["unlocked"] = int(d["unlocked"])
@@ -192,9 +208,21 @@ func pass_progress() -> float:
 func login_available() -> bool:
 	return int(d["login_last"]) != today()
 
+# v2.2: a missed calendar day resets the 7-day streak
+func streak_broken() -> bool:
+	var last := int(d["login_last"])
+	return last > 0 and last < today() - 1
+
+func streak_index() -> int:
+	if login_available() and streak_broken():
+		return 0
+	return int(d["login_day"]) % 7
+
 func claim_login() -> Dictionary:
 	if not login_available():
 		return {}
+	if streak_broken():
+		d["login_day"] = 0
 	var idx := int(d["login_day"]) % 7
 	var r: Dictionary = Econ.LOGIN[idx]
 	grant(r)
@@ -211,14 +239,18 @@ func grant(r: Dictionary) -> void:
 		d["boosts"] = int(d["boosts"]) + int(r["boost"])
 	if r.has("skin"):
 		give_skin("fork", String(r["skin"]))
+	if r.has("rush"):
+		d["rush_boosts"] = int(d["rush_boosts"]) + int(r["rush"])
+
+const MAX_AD_SPINS := 3
 
 func free_spin_available() -> bool:
 	return int(d["spin_free_day"]) != today()
 
 func ad_spins_left() -> int:
 	if int(d["spin_ads_day"]) != today():
-		return 5
-	return maxi(0, 5 - int(d["spin_ads"]))
+		return MAX_AD_SPINS
+	return maxi(0, MAX_AD_SPINS - int(d["spin_ads"]))
 
 func use_spin(free: bool) -> void:
 	if free:

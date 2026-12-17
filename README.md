@@ -3,10 +3,30 @@
 A miniature 3D textile-mill tycoon for Android: unload cotton bales with a forklift, feed the bale opener and grow the mill all the way to yarn bobbins shipped by truck.
 Made with Godot 4.8 by FrostCore Games. (v1 was "Bale Opener 3D".)
 
-**Download the Android APK (v2.1.1):** https://github.com/Micky9889900/bale-opener-3d/releases/download/v2.1.1/Yarntown-v2.1.1.apk
+**Download the Android APK (v2.2):** https://github.com/Micky9889900/bale-opener-3d/releases/download/v2.2/Yarntown-v2.2.apk
 
 ![Level map](docs/v2-map.png)
 ![Mill](docs/v2-mill.png)
+
+## New in v2.2
+- **New 3D look:** the cast (you, Chief Fernanda, Rui, Sr. Armando, Bia) is redone as rounded cartoon figures with faces and signature items: your red cap, Fernanda's hard hat and clipboard, Rui's beanie, Armando's suit and mustache, Bia's visor and gloves. They have idle, walk and emote animations (laugh, wave, angry, cheer, think).
+- **Factory details:** warm industrial pendant lamps, floating cotton dust, and spinning fabric rolls.
+- **Polish:** Rui now walks around the bale stock and the opener line instead of through them. The boss/chief reaction plays before the results screen, so the two no longer overlap.
+- **Garage:** 6 headline forklift skins (Classic Yellow, Golden Tycoon, Neon Turbo, Rusted Vintage, Boss Luxury, Crimson Racer) plus the older ones, shown on a live rotating 3D preview.
+  - 4 horns (Classic Beep, Truck Airhorn, Mill Whistle, Boss Blast), with a HORN button during shifts.
+  - 4 headline mill themes (Classic Teixeira, Night Shift Neon, Sunset Gold, Clean Modern).
+  - Items unlock with coins or rewarded videos and are saved.
+- **Mill Rush:** a RUSH meter fills from deliveries, fast drops, fixes, VIP orders and busting Rui. When full you get 13 s of x2 cash and a turbo forklift, with golden screen glow, sparks, coin bursts, big "+$XX!" popups, camera shake and a cheer.
+- **Daily Rewards:** a 7-day login streak (it resets if you miss a day; Day 7 gives the Golden Tycoon skin) and the luck wheel on one screen. You get 1 free spin per day plus up to 3 extra spins from ads. The screen opens automatically once per day.
+- **VIP Rush Orders:** Paris Silk Express, Milan Denim Rush and Tokyo Cashmere Drop, each with a countdown bar. Watch an ad for +10 s, or to double the payout.
+- **Rival Showdowns:** shifts 5, 15, 25… are races against Rui (later FioNorte), with a live YOU vs RIVAL bar. Winning gives a trophy, coins and gems.
+- **Fabric lines:** Cotton, then Denim (shift 15), Silk (30) and Cashmere (45). Each line has coloured bales, more cash per kg, and an extra machine with a helper worker in the mill.
+
+![Mill Rush](docs/v22-mill-rush.png)
+![Garage](docs/v22-garage-skins.png)
+![Daily rewards](docs/v22-daily-wheel.png)
+![VIP order and showdown](docs/v22-vip-showdown.png)
+![New characters](docs/v22-mill-characters.png)
 
 ## New in v2.1.1
 - New app icon by Hamza (yellow forklift, cotton bales, pink yarn ball).
