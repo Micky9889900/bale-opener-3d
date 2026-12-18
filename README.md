@@ -8,6 +8,15 @@ Made with Godot 4.8 by FrostCore Games. (v1 was "Bale Opener 3D".)
 ![Level map](docs/v2-map.png)
 ![Mill](docs/v2-mill.png)
 
+## What's New in v2.4 — 4 Work Locations, Zero-Wait Action, Career Economy & Coffee Breaks
+
+- **4 Selectable Work Locations:** Choose from **Inside the Fábrica**, **Outside Yard** (rain & bigger trucks), **Port / Rail Dock** (Brazil & USA cotton containers + huge orders), and **FioNorte Rival Mill** (showdown mode with Rui), each with its own layout, theme, bonus, and daily rewarded-ad trial.
+- **Zero Waiting Time:** Side jobs (sweep fibre, clear card jam, catch Rui, ship cones, fix espresso machine) summon the supplier truck immediately; Next Order is always queued & previewed; Chief Fernanda auto-reorders early before stockouts; passive timers & truck travel times cut across the board.
+- **7 New Crossfading Procedural Music Tracks:** Unique music per location, high-level intensity tracks, Rush & Fever anthems with smooth dual-player crossfading.
+- **High-Dopamine Extras:** **Fever Mode** (3× coins + speed + glowing border + AD extend), **Machine Emergencies** (card fire, roller jam, mill blackout + AD 2× reward), **Golden Bale** (gems on Tesoura cut), and **Weekly Goals + Yarn & Location Collections**.
+- **Real-Life Mill Career Economy:** Steeper exponential upgrade curves (1.72×–1.75×), higher max tiers, per-location machine upgrades, 7-tier **Career Rank Ladder** (Rookie → Mill Owner), daily ad caps (2/day per item + 90s cooldown), realistic €/kg scales, light operating expenses (truck & maintenance fees), and fair v2.2/v2.3 save migration.
+- **Coffee Machine Time, Gossip & Raise Talks:** 3D espresso corner in every location, energy/fatigue meter, **Bica → Galão → Double Espresso** upgrades, espresso pour/clink SFX, 32 non-repeating PG mill gossip lines with real gameplay hints, and branching **Raise (+5% permanent pay) & Career Promotion** negotiations with Fernanda and Sr. Armando.
+
 ## What's New in v2.3 — Raw Material Warehouse, Yarn Orders & Steel-Band Tesoura
 
 - **Separate Drive-In Raw Material Warehouse:** Connected west of the factory yard through an animated drive-in roller door with automatic camera & interior lighting transitions.

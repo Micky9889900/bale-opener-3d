@@ -11,7 +11,9 @@ var hydro: AudioStreamPlayer
 var muted := false
 var music_on := true
 var music: AudioStreamPlayer
+var music_b: AudioStreamPlayer
 var _music_name := ""
+var _music_tw: Tween
 
 func _ready() -> void:
 	streams["click"] = _tone([880.0], 0.08, 0.45, "sine", 30.0)
@@ -51,9 +53,17 @@ func _ready() -> void:
 	streams["steel_snip"] = _steel_snip(false)
 	streams["steel_snap_heavy"] = _steel_snip(true)
 	streams["bale_poof"] = _bale_poof()
+	streams["horn_port_fog"] = _sustain([110.0, 146.8, 220.0], 1.4, 0.45, "saw", 3.5, 0.015, 0.25)
+	streams["horn_mill_siren"] = _sustain([440.0, 660.0, 880.0], 1.0, 0.34, "sine", 9.0, 0.04, 0.15)
+	streams["fever_start"] = _arp([523.25, 659.25, 783.99, 1046.5, 1318.5, 1568.0, 2093.0], 0.055, 0.42)
+	streams["golden_gem"] = _arp([1046.5, 1318.5, 1568.0, 2093.0, 2637.0], 0.06, 0.40)
+	streams["coffee_pour"] = _coffee_pour()
 	music = AudioStreamPlayer.new()
 	music.volume_db = -11.0
 	add_child(music)
+	music_b = AudioStreamPlayer.new()
+	music_b.volume_db = -40.0
+	add_child(music_b)
 	for i in 14:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -84,22 +94,67 @@ func set_loop(p: AudioStreamPlayer, on: bool, pitch := 1.0) -> void:
 		p.stop()
 	p.pitch_scale = clampf(pitch, 0.3, 3.0)
 
-func set_music(n: String) -> void:
+func current_music() -> String:
+	return _music_name
+
+static func music_for_context(loc: String, level: int, boss: bool, rush: bool, fever: bool) -> String:
+	if fever:
+		return "fever"
+	if rush:
+		return "rush_hi"
+	if boss:
+		return "boss"
+	match loc:
+		"outside":
+			return "loc_outside"
+		"port":
+			return "loc_port"
+		"fionorte":
+			return "loc_fionorte"
+		_:
+			return "loc_fabrica_hi" if level >= 15 else "loc_fabrica"
+
+func set_music(n: String, fade := 0.65) -> void:
 	if n == _music_name and music.playing:
 		return
 	_music_name = n
 	if not music_on or n == "":
+		if _music_tw and _music_tw.is_valid():
+			_music_tw.kill()
 		music.stop()
+		if music_b:
+			music_b.stop()
 		return
 	var path := "res://music/%s.ogg" % n
 	if not ResourceLoader.exists(path):
-		music.stop()
-		return
+		path = "res://music/game.ogg"
+		if not ResourceLoader.exists(path):
+			music.stop()
+			return
 	var st: AudioStream = load(path)
 	if st is AudioStreamOggVorbis:
 		(st as AudioStreamOggVorbis).loop = true
-	music.stream = st
-	music.play()
+	if _music_tw and _music_tw.is_valid():
+		_music_tw.kill()
+	if music.playing and fade > 0.05 and music_b != null:
+		# Crossfade: move old track to music_b, fade in new track on music
+		music_b.stream = music.stream
+		music_b.volume_db = music.volume_db
+		music_b.play(music.get_playback_position())
+		music.stream = st
+		music.volume_db = -36.0
+		music.play()
+		_music_tw = create_tween()
+		_music_tw.set_parallel(true)
+		_music_tw.tween_property(music, "volume_db", -11.0, fade)
+		_music_tw.tween_property(music_b, "volume_db", -42.0, fade)
+		_music_tw.chain().tween_callback(func() -> void:
+			if music_b:
+				music_b.stop())
+	else:
+		music.stream = st
+		music.volume_db = -11.0
+		music.play()
 
 func set_music_on(on: bool) -> void:
 	music_on = on
@@ -359,4 +414,29 @@ func _bale_poof() -> AudioStreamWAV:
 		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.16)
 		var poof := lp * minf(1.0, t * 25.0) * exp(-t * 6.5) * 0.65
 		s[i] = clampf(whump + poof, -1.0, 1.0)
+	return _wav(s)
+
+func _coffee_pour() -> AudioStreamWAV:
+	var dur := 0.85
+	var n := int(dur * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		# 0..0.60s: frothy espresso steam hiss + liquid trickle
+		var pour := 0.0
+		if t < 0.62:
+			var nz := randf_range(-1.0, 1.0)
+			lp = lerpf(lp, nz, 0.35)
+			var bubble := 0.7 + 0.3 * sin(t * TAU * (28.0 + t * 22.0))
+			var env := minf(1.0, t * 20.0) * minf(1.0, (0.62 - t) * 14.0)
+			pour = (nz * 0.25 + lp * 0.45) * bubble * env * 0.55
+		# 0.58s+: crisp ceramic espresso cup clink
+		var clink := 0.0
+		if t >= 0.58:
+			var lt := t - 0.58
+			var cenv := exp(-lt * 24.0) * minf(1.0, lt * 350.0)
+			clink = (sin(lt * TAU * 2380.0) * 0.55 + sin(lt * TAU * 4120.0) * 0.35 + sin(lt * TAU * 6290.0) * 0.15) * cenv * 0.65
+		s[i] = clampf(pour + clink, -1.0, 1.0)
 	return _wav(s)

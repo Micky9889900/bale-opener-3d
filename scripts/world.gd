@@ -1,5 +1,11 @@
 class_name World
 extends Node3D
+const COFFEE_POS := Vector3(-11.0, 0.0, 8.8)
+var loc_id := "fabrica"
+var rain_nodes: Array[Node3D] = []
+var coffee_steam: Array[Node3D] = []
+var main_sun: DirectionalLight3D = null
+var _sun_base_energy := 1.15
 
 const BED_H := 0.62
 var game: Node
@@ -26,7 +32,8 @@ var fabric := 0                 # v2.2 fabric line index (Econ.FABRICS)
 var dust: Array[CPUParticles3D] = []
 var warehouse: Warehouse
 
-func build(sky: int, outfit: Dictionary = {}) -> void:
+func build(sky: int, outfit: Dictionary = {}, loc := "fabrica") -> void:
+	loc_id = loc
 	theme = sky
 	if outfit.has("vest"):
 		vest_col = Color(String(outfit["vest"]))
@@ -668,7 +675,9 @@ func remove_bale(b: Bale) -> void:
 func build_warehouse(level: int, stock_dict: Dictionary) -> void:
 	warehouse = Warehouse.new()
 	add_child(warehouse)
-	warehouse.build(self, game, level, stock_dict)
+	warehouse.build(self, game, level, stock_dict, loc_id)
+	_build_location_yard()
+	_build_coffee_corner()
 
 func update(delta: float, forklift: Node3D) -> void:
 	_t += delta
@@ -754,3 +763,55 @@ func _weather() -> void:
 	p.mesh = m
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(p)
+
+func _build_location_yard() -> void:
+	if loc_id == "outside":
+		# Rain streaks + moody night yard lamps
+		var rmat := U.mat(Color(0.72, 0.86, 1.0, 0.55), 0.2)
+		for i in 45:
+			var drop := U.add_box(self, Vector3(0.03, 0.75, 0.03), Vector3(randf_range(-28.0, 14.0), randf_range(1.0, 14.0), randf_range(-10.0, 12.0)), rmat)
+			rain_nodes.append(drop)
+	elif loc_id == "port":
+		# Coastal water dock edge + port crane containers on south/west
+		U.add_box(self, Vector3(80.0, 0.15, 22.0), Vector3(-10.0, -0.35, 22.0), U.mat(Color("1668a8"), 0.2, 0.35))
+		U.add_box(self, Vector3(5.8, 2.6, 2.5), Vector3(11.5, 1.3, 9.5), U.mat(Color("1f6fb2"), 0.45, 0.3))
+		U.add_box(self, Vector3(5.8, 2.6, 2.5), Vector3(11.5, 3.9, 9.5), U.mat(Color("d97706"), 0.45, 0.3))
+	elif loc_id == "fionorte":
+		# Rival mill crimson neon trim on factory facade
+		U.add_box(self, Vector3(18.0, 0.28, 0.28), Vector3(2.0, 4.9, -8.5), U.mat(Color("ff3b30"), 0.2, 0.1, 1.8))
+
+func set_blackout(on: bool) -> void:
+	if sun != null and is_instance_valid(sun):
+		sun.light_energy = 0.18 if on else _sun_base_energy
+
+func near_coffee(p: Vector3) -> bool:
+	return Vector2(p.x - COFFEE_POS.x, p.z - COFFEE_POS.z).length() < 3.8
+
+func _build_coffee_corner() -> void:
+	var n := Node3D.new()
+	n.position = COFFEE_POS
+	add_child(n)
+	# Base floor pad (warm terracotta break corner / port cafe deck)
+	var pad_col := Color("b45309") if loc_id == "fabrica" else (Color("1e3a5f") if loc_id == "port" else Color("334155"))
+	U.add_box(n, Vector3(2.8, 0.08, 2.2), Vector3(0, 0.04, 0), U.mat(pad_col, 0.8))
+	# Red & chrome industrial espresso vending machine
+	U.add_box(n, Vector3(1.15, 2.05, 0.85), Vector3(0, 1.05, -0.35), U.mat(Color("b91c1c"), 0.35, 0.25))
+	U.add_box(n, Vector3(0.95, 0.65, 0.12), Vector3(0, 1.38, 0.09), U.mat(Color("e2e8f0"), 0.2, 0.75))
+	# Glowing coffee display panel
+	U.add_box(n, Vector3(0.82, 0.34, 0.08), Vector3(0, 1.78, 0.10), U.mat(Color("f59e0b"), 0.2, 0.1, 1.4))
+	# Small espresso cup & saucer on counter
+	U.add_box(n, Vector3(0.16, 0.14, 0.16), Vector3(0.0, 1.12, 0.16), U.mat(Color("ffffff"), 0.25))
+	# Cafe sign
+	var lb := Label3D.new()
+	lb.text = "PORT CAFE" if loc_id == "port" else ("FIONORTE CAFE" if loc_id == "fionorte" else "CAFE · BICA")
+	lb.font_size = 40
+	lb.outline_size = 10
+	lb.modulate = Color("ffd21a")
+	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lb.position = Vector3(0, 2.55, 0)
+	n.add_child(lb)
+	# Animated rising steam puffs
+	var smat := U.mat(Color(1.0, 0.98, 0.94, 0.65), 0.9)
+	for i in 3:
+		var puff := U.add_box(n, Vector3(0.16, 0.16, 0.16), Vector3(-0.15 + i * 0.15, 1.95 + i * 0.25, 0.15), smat)
+		coffee_steam.append(puff)

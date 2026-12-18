@@ -171,6 +171,10 @@ func _build_home() -> void:
 	_side_button(home, "staff", "STAFF", "coin", Color("1f8fb0"), func() -> void: open_shop("staff"), Vector2(16, 202), Control.PRESET_TOP_RIGHT)
 	_side_button(home, "style", "GARAGE", "gem", Color("c0486e"), func() -> void: open_garage("fork"), Vector2(16, 284), Control.PRESET_TOP_RIGHT)
 	_side_button(home, "ranks", "RANKS", "star", Color("b8860b"), func() -> void: open_ranks(), Vector2(16, 366), Control.PRESET_TOP_RIGHT)
+	_side_button(home, "locs", "LOCATIONS", "bolt", Color("0099b8"), func() -> void: open_locations(), Vector2(16, 448), Control.PRESET_TOP_RIGHT)
+	var career_lbl := UI.label(home, "", 22, Color("8dffb0"), HORIZONTAL_ALIGNMENT_CENTER, 8)
+	career_lbl.name = "CareerLbl"
+	UI.place(career_lbl, Control.PRESET_CENTER_TOP, Vector2(0, 246), Vector2(760, 34))
 	play_btn = UI.button(home, "PLAY", Color("33b249"), func() -> void: game.goto_map(), 50, Vector2(420, 104))
 	UI.place(play_btn, Control.PRESET_CENTER_TOP, Vector2(0, 420), Vector2(420, 104))
 	var row := HBoxContainer.new()
@@ -184,6 +188,11 @@ func _build_home() -> void:
 func refresh_home() -> void:
 	var lv := int(save.d["unlocked"])
 	play_btn.text = "PLAY  SHIFT %d" % lv
+	var cl := home.get_node_or_null("CareerLbl") as Label
+	if cl != null:
+		var rk: Dictionary = Econ.CAREER_RANKS[save.career_rank_index()]
+		var ld := Econ.location_def(save.location())
+		cl.text = "RANK: %s  ·  SITE: %s (%s)" % [String(rk["name"]).to_upper(), String(ld["name"]), String(ld["bonus"])]
 	special_btn.visible = save.special_available()
 	UI.badge(side_btns["daily"], 1 if daily_badge() else 0)
 	UI.badge(side_btns["spin"], 1 if save.free_spin_available() else 0)
@@ -915,10 +924,12 @@ func open_missions(tab := "missions") -> void:
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 12)
 	v.add_child(tabs)
-	var bm := UI.button(tabs, "DAILY MISSIONS", Color("2f9e6a") if tab == "missions" else Color("4a5568"), func() -> void: open_missions("missions"), 22, Vector2(260, 52))
+	var bm := UI.button(tabs, "DAILY", Color("2f9e6a") if tab == "missions" else Color("4a5568"), func() -> void: open_missions("missions"), 20, Vector2(180, 50))
 	UI.badge(bm, save.missions_ready())
-	var ba := UI.button(tabs, "ACHIEVEMENTS", Color("2f9e6a") if tab != "missions" else Color("4a5568"), func() -> void: open_missions("ach"), 22, Vector2(260, 52))
+	var bw := UI.button(tabs, "WEEKLY", Color("2f9e6a") if tab == "weekly" else Color("4a5568"), func() -> void: open_missions("weekly"), 20, Vector2(180, 50))
+	var ba := UI.button(tabs, "ACHIEVEMENTS", Color("2f9e6a") if tab == "ach" else Color("4a5568"), func() -> void: open_missions("ach"), 20, Vector2(200, 50))
 	UI.badge(ba, save.ach_ready())
+	var bc := UI.button(tabs, "COLLECTION", Color("2f9e6a") if tab == "coll" else Color("4a5568"), func() -> void: open_missions("coll"), 20, Vector2(190, 50))
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(840, 420)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -927,7 +938,73 @@ func open_missions(tab := "missions") -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 8)
 	sc.add_child(list)
-	if tab == "missions":
+	if tab == "weekly":
+		save.ensure_weekly_goals()
+		var warr: Array = save.d["weekly_goals"]
+		for i in warr.size():
+			var wg: Dictionary = warr[i]
+			var row := UI.panel(list, Color("203258"), 16)
+			row.custom_minimum_size = Vector2(0, 82)
+			var hb := HBoxContainer.new()
+			hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+			hb.offset_left = 18; hb.offset_right = -18
+			row.add_child(hb)
+			var vb := VBoxContainer.new()
+			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hb.add_child(vb)
+			UI.label(vb, String(wg["text"]), 22, Color("ffffff"), HORIZONTAL_ALIGNMENT_LEFT)
+			UI.label(vb, "%d / %d" % [int(wg["got"]), int(wg["need"])], 18, Color("8dffb0"), HORIZONTAL_ALIGNMENT_LEFT)
+			var idx := i
+			if bool(wg["done"]):
+				UI.label(hb, "DONE", 22, Color("8dffb0"))
+			elif int(wg["got"]) >= int(wg["need"]):
+				UI.button(hb, "CLAIM", Color("33b249"), func() -> void:
+					save.claim_weekly(idx); save.save_game(); open_missions("weekly"), 20, Vector2(140, 54))
+			else:
+				var rw: Dictionary = wg["reward"]
+				UI.label(hb, "$%d + %dG" % [int(rw.get("coins", 0)), int(rw.get("gems", 0))], 18, Color("ffd21a"))
+	elif tab == "coll":
+		var rk_i := save.career_rank_index()
+		var rk: Dictionary = Econ.CAREER_RANKS[rk_i]
+		UI.label(list, "CAREER RANK: %s (+%d%% wage)" % [String(rk["name"]).to_upper(), int(round(float(rk["wage_bonus"]) * 100.0))], 22, Color("ffd21a"), HORIZONTAL_ALIGNMENT_LEFT)
+		UI.label(list, "LOCATION BADGES (%d / %d)" % [(save.d.get("loc_badges", []) as Array).size(), Econ.LOCATIONS.size()], 20, Color("7fe8ff"), HORIZONTAL_ALIGNMENT_LEFT)
+		for ld in Econ.LOCATIONS:
+			var lid := String(ld["id"])
+			var got := (save.d.get("loc_badges", []) as Array).has(lid)
+			var claimed := (save.d.get("loc_badges_claimed", []) as Array).has(lid)
+			var row := UI.panel(list, Color("203a52") if got else Color("1c2640"), 14)
+			row.custom_minimum_size = Vector2(0, 60)
+			var hb := HBoxContainer.new()
+			hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+			hb.offset_left = 16; hb.offset_right = -16
+			row.add_child(hb)
+			var lb := UI.label(hb, "%s  —  %s" % [String(ld["name"]), "EARNED" if got else "Complete a shift here"], 19, Color("ffffff") if got else Color("94a3b8"), HORIZONTAL_ALIGNMENT_LEFT)
+			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if got and not claimed:
+				UI.button(hb, "+10 GEMS", Color("33b249"), func() -> void:
+					(save.d["loc_badges_claimed"] as Array).append(lid); save.add_gems(10); save.save_game(); open_missions("coll"), 18, Vector2(140, 44))
+			elif claimed:
+				UI.label(hb, "CLAIMED", 18, Color("8dffb0"))
+		UI.label(list, "YARN COLLECTION (%d / %d)" % [(save.d.get("yarns_collected", []) as Array).size(), Econ.YARN_COLLECTION.size()], 20, Color("ffd21a"), HORIZONTAL_ALIGNMENT_LEFT)
+		for yc in Econ.YARN_COLLECTION:
+			var yid := String(yc["id"])
+			var got := (save.d.get("yarns_collected", []) as Array).has(yid)
+			var claimed := (save.d.get("yarns_claimed", []) as Array).has(yid)
+			var row := UI.panel(list, Color("203a52") if got else Color("1c2640"), 14)
+			row.custom_minimum_size = Vector2(0, 56)
+			var hb := HBoxContainer.new()
+			hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+			hb.offset_left = 16; hb.offset_right = -16
+			row.add_child(hb)
+			var lb := UI.label(hb, "%s  (€%.2f/kg)" % [String(yc["name"]), float(yc["eur_kg"])], 18, Color("ffffff") if got else Color("94a3b8"), HORIZONTAL_ALIGNMENT_LEFT)
+			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if got and not claimed:
+				var g_amt := int(yc["gems"])
+				UI.button(hb, "+%d GEMS" % g_amt, Color("33b249"), func() -> void:
+					(save.d["yarns_claimed"] as Array).append(yid); save.add_gems(g_amt); save.save_game(); open_missions("coll"), 18, Vector2(130, 42))
+			elif claimed:
+				UI.label(hb, "CLAIMED", 17, Color("8dffb0"))
+	elif tab == "missions":
 		save.ensure_missions()
 		var ms: Array = save.d["missions"]
 		for i in ms.size():
@@ -1350,6 +1427,19 @@ func on_reward(tag: String) -> void:
 			game.autopick_active_order()
 		"auto_cut":
 			game.enable_auto_cut(60.0)
+		"fever_extend":
+			game._apply_fever_extend()
+		"emerg_2x":
+			game._apply_emergency_double()
+		"coffee_2x":
+			game.take_coffee_break(true, 2.0)
+			game.toast("FREE 2x COFFEE BUFF active!", 2.5)
+		"loc_trial":
+			var tlid := parts[1] if parts.size() > 1 else "outside"
+			save.use_location_trial(tlid)
+			save.save_game()
+			close_modal()
+			game.start_location_trial(tlid)
 		"freegems":
 			free_gem_time = game.ads.now_s()
 			save.add_gems(5)
@@ -1851,3 +1941,80 @@ func open_order_board() -> void:
 		UI.icon_button(arow, "ad", "RUSH CAMION NOW", Color("e0892a"), func() -> void:
 			close_modal()
 			_rewarded("rush_camion"), 20, Vector2(280, 60))
+
+
+# =============================================================== v2.4: Location Select Screen
+func open_locations() -> void:
+	var v := _modal("CHOOSE WORK LOCATION", Vector2(1060, 620))
+	var rk: Dictionary = Econ.CAREER_RANKS[save.career_rank_index()]
+	UI.label(v, "Each site has its own layout, weather, music & bonus!  Career Rank: %s" % String(rk["name"]), 20, Color("b8dcff"))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 16)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(grid)
+	var cur_loc := save.location()
+	var ulv := int(save.d["unlocked"])
+	for ld in Econ.LOCATIONS:
+		var lid := String(ld["id"])
+		var owned := save.has_location(lid)
+		var is_cur := cur_loc == lid
+		var card := UI.panel(grid, Color(String(ld["col"])).darkened(0.55 if not is_cur else 0.35), 18)
+		card.custom_minimum_size = Vector2(490, 210)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cv := VBoxContainer.new()
+		cv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cv.offset_left = 18; cv.offset_right = -18; cv.offset_top = 14; cv.offset_bottom = -14
+		cv.add_theme_constant_override("separation", 6)
+		card.add_child(cv)
+		var hdr := HBoxContainer.new()
+		cv.add_child(hdr)
+		var nm := UI.label(hdr, String(ld["name"]).to_upper(), 25, Color("ffffff"), HORIZONTAL_ALIGNMENT_LEFT)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if is_cur:
+			UI.label(hdr, "ACTIVE", 20, Color("8dffb0"))
+		elif owned:
+			UI.label(hdr, "UNLOCKED", 18, Color("7fe8ff"))
+		else:
+			UI.label(hdr, "SHIFT %d+" % int(ld["unlock_lvl"]), 18, Color("ffd21a"))
+		var desc := UI.label(cv, String(ld["desc"]), 17, Color("dbeafe"), HORIZONTAL_ALIGNMENT_LEFT)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UI.label(cv, "BONUS: " + String(ld["bonus"]), 19, Color("ffd21a"), HORIZONTAL_ALIGNMENT_LEFT)
+		var btns := HBoxContainer.new()
+		btns.add_theme_constant_override("separation", 10)
+		cv.add_child(btns)
+		if is_cur:
+			UI.button(btns, "PLAY HERE NOW", Color("33b249"), func() -> void:
+				close_modal(); game.start_level(int(save.d["unlocked"])), 20, Vector2(230, 48))
+		elif owned:
+			UI.button(btns, "SELECT LOCATION", Color("2f80ed"), func() -> void:
+				save.set_location(lid); save.save_game(); refresh_home(); open_locations(); toast("Location: " + String(ld["name"])), 20, Vector2(230, 48))
+		else:
+			var cost := int(ld["cost"])
+			var req_lv := int(ld["unlock_lvl"])
+			var can_buy := ulv >= req_lv and save.coins() >= cost
+			UI.button(btns, "UNLOCK $%s" % UI.fmt(cost), Color("f59e0b") if can_buy else Color("4a5568"), func() -> void:
+				if ulv < req_lv:
+					toast("Reach Shift %d first (or use AD Try!)" % req_lv)
+					return
+				if save.coins() < cost:
+					toast("Need $%s coins!" % UI.fmt(cost))
+					return
+				save.add_coins(-cost)
+				save.unlock_location(lid)
+				save.set_location(lid)
+				save.save_game()
+				refresh_home()
+				open_locations()
+				toast("Unlocked " + String(ld["name"]) + "!"), 18, Vector2(210, 48))
+			if save.can_trial_location(lid):
+				UI.button(btns, "AD: TRY 1 SHIFT", Color("7d4cff"), func() -> void:
+					game.ads.show_rewarded("loc_trial_" + lid, func(ok: bool) -> void:
+						if ok:
+							save.use_location_trial(lid)
+							save.save_game()
+							close_modal()
+							game.start_location_trial(lid)), 18, Vector2(210, 48))
+			else:
+				UI.label(btns, "Trial used today", 16, Color("94a3b8"))

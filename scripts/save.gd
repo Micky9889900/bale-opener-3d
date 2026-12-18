@@ -30,6 +30,29 @@ static func defaults() -> Dictionary:
 		"perfect_mixes": 0,
 		"wh_tut_done": false,
 		"stockout_tut_done": false,
+		"location": "fabrica",
+		"loc_unlocked": ["fabrica"],
+		"loc_trial_day": {},
+		"loc_badges": [],
+		"loc_badges_claimed": [],
+		"yarns_collected": [],
+		"yarns_claimed": [],
+		"ad_item_day": -1,
+		"ad_item_counts": {},
+		"ad_last_ts": 0,
+		"weekly_id": -1,
+		"weekly_goals": [],
+		"fevers": 0,
+		"emergencies": 0,
+		"golden_bales": 0,
+		"side_jobs": 0,
+		"cafes_drunk": 0,
+		"raise_pct": 0,
+		"last_raise_shift": -99,
+		"raise_goal_orders": 0,
+		"promoted_rank": 0,
+		"gossip_seen": [],
+		"v24_migrated": false,
 		"ad_progress": {},      # skin id -> ads watched
 		"login_day": 0,         # how many calendar days claimed (0..7 cycle)
 		"login_last": -1,       # day number last claimed
@@ -94,6 +117,20 @@ func load_game(p := PATH) -> void:
 	d["coins"] = int(d["coins"])
 	d["gems"] = int(d["gems"])
 	d["unlocked"] = int(d["unlocked"])
+	# v2.4 fair migration: keep all owned items/progress, unlock Outside Yard if >= lv3, cap absurd pre-v2.4 balances
+	if not (d.get("loc_unlocked", null) is Array) or (d["loc_unlocked"] as Array).is_empty():
+		d["loc_unlocked"] = ["fabrica"]
+	if int(d["unlocked"]) >= 3 and not (d["loc_unlocked"] as Array).has("outside"):
+		(d["loc_unlocked"] as Array).append("outside")
+	if not bool(d.get("v24_migrated", false)):
+		if int(d["coins"]) > 500000:
+			var excess := int(d["coins"]) - 500000
+			var bonus_g := mini(50, excess / 25000)
+			d["coins"] = 500000
+			d["gems"] = int(d["gems"]) + bonus_g
+		if int(d["gems"]) > 1000:
+			d["gems"] = 1000
+		d["v24_migrated"] = true
 
 func save_game() -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -254,7 +291,7 @@ func grant(r: Dictionary) -> void:
 	if r.has("rush"):
 		d["rush_boosts"] = int(d["rush_boosts"]) + int(r["rush"])
 
-const MAX_AD_SPINS := 3
+const MAX_AD_SPINS := 2
 
 func free_spin_available() -> bool:
 	return int(d["spin_free_day"]) != today()
@@ -381,3 +418,119 @@ func set_player_name(raw: String) -> void:
 	d["player_name"] = n if n != "" else DEFAULT_NAME
 	d["name_set"] = true
 	save_game()
+
+
+# ---------- v2.4: locations, ad caps/cooldowns, career rank, weekly goals & collections ----------
+const MAX_ADS_PER_ITEM_DAY := 2
+const AD_ITEM_COOLDOWN_SEC := 90
+
+func location() -> String:
+	return String(d.get("location", "fabrica"))
+
+func set_location(id: String) -> void:
+	d["location"] = id
+
+func has_location(id: String) -> bool:
+	return (d.get("loc_unlocked", ["fabrica"]) as Array).has(id)
+
+func unlock_location(id: String) -> void:
+	var arr: Array = d.get("loc_unlocked", ["fabrica"])
+	if not arr.has(id):
+		arr.append(id)
+	d["loc_unlocked"] = arr
+
+func can_trial_location(id: String) -> bool:
+	var td: Dictionary = d.get("loc_trial_day", {})
+	return int(td.get(id, -1)) != today()
+
+func use_location_trial(id: String) -> void:
+	var td: Dictionary = d.get("loc_trial_day", {})
+	td[id] = today()
+	d["loc_trial_day"] = td
+
+func item_ads_today(id: String) -> int:
+	if int(d.get("ad_item_day", -1)) != today():
+		return 0
+	var c: Dictionary = d.get("ad_item_counts", {})
+	return int(c.get(id, 0))
+
+func item_ad_cooldown_left() -> int:
+	var elapsed := now() - int(d.get("ad_last_ts", 0))
+	return maxi(0, AD_ITEM_COOLDOWN_SEC - elapsed)
+
+func can_watch_item_ad(id: String) -> bool:
+	return item_ads_today(id) < MAX_ADS_PER_ITEM_DAY and item_ad_cooldown_left() <= 0
+
+func record_item_ad(id: String) -> int:
+	if int(d.get("ad_item_day", -1)) != today():
+		d["ad_item_day"] = today()
+		d["ad_item_counts"] = {}
+	var c: Dictionary = d["ad_item_counts"]
+	c[id] = int(c.get(id, 0)) + 1
+	d["ad_last_ts"] = now()
+	var ap: Dictionary = d.get("ad_progress", {})
+	ap[id] = int(ap.get(id, 0)) + 1
+	d["ad_progress"] = ap
+	return int(ap[id])
+
+func career_rank_index() -> int:
+	return Econ.career_rank_index(int(d.get("shifts_played", 0)), stat("kg"), int(d.get("orders_done", 0)))
+
+func record_yarn(id: String) -> bool:
+	var arr: Array = d.get("yarns_collected", [])
+	if not arr.has(id):
+		arr.append(id)
+		d["yarns_collected"] = arr
+		return true
+	return false
+
+func record_location_badge(loc_id: String) -> bool:
+	var arr: Array = d.get("loc_badges", [])
+	if not arr.has(loc_id):
+		arr.append(loc_id)
+		d["loc_badges"] = arr
+		return true
+	return false
+
+func ensure_weekly_goals() -> void:
+	var wid := today() / 7
+	if int(d.get("weekly_id", -1)) == wid and (d.get("weekly_goals", []) as Array).size() == Econ.WEEKLY_GOALS.size():
+		return
+	d["weekly_id"] = wid
+	var arr := []
+	for g in Econ.WEEKLY_GOALS:
+		arr.append({"id": g["id"], "text": String(g["text"]) % int(g["n"]), "need": int(g["n"]), "got": 0, "done": false, "reward": g["reward"]})
+	d["weekly_goals"] = arr
+
+func weekly_event(id: String, amt: float) -> void:
+	ensure_weekly_goals()
+	for g in (d["weekly_goals"] as Array):
+		if String(g["id"]) == id and not bool(g["done"]):
+			g["got"] = mini(int(g["need"]), int(g["got"]) + int(amt))
+
+func claim_weekly(idx: int) -> Dictionary:
+	ensure_weekly_goals()
+	var arr: Array = d["weekly_goals"]
+	if idx < 0 or idx >= arr.size():
+		return {}
+	var g: Dictionary = arr[idx]
+	if bool(g["done"]) or int(g["got"]) < int(g["need"]):
+		return {}
+	g["done"] = true
+	grant(g["reward"])
+	return g["reward"]
+
+func next_gossip() -> Dictionary:
+	var seen: Array = d.get("gossip_seen", [])
+	var pool: Array[int] = []
+	for i in Econ.COFFEE_GOSSIP.size():
+		if not seen.has(i):
+			pool.append(i)
+	if pool.is_empty():
+		seen.clear()
+		for i in Econ.COFFEE_GOSSIP.size():
+			pool.append(i)
+	var pick := pool[randi() % pool.size()]
+	seen.append(pick)
+	d["gossip_seen"] = seen
+	return Econ.COFFEE_GOSSIP[pick]

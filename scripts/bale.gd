@@ -14,6 +14,7 @@ var above: Bale = null
 var slot := -1
 var in_truck := false
 var in_camion := false
+var is_golden := false
 var rack_idx := -1
 var material_id := "cotton"
 var has_metal := false
@@ -154,3 +155,34 @@ func _process(delta: float) -> void:
 	if metal_node and metal_node.visible:
 		metal_node.position.y = top_y() - base_y
 		metal_label.position.y = 0.75 + sin(_t * 6.0) * 0.08
+
+func set_golden(on := true) -> void:
+	is_golden = on
+	if not on:
+		return
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = Color("ffd54f")
+	gmat.metallic = 0.85
+	gmat.roughness = 0.22
+	gmat.emission_enabled = true
+	gmat.emission = Color("ffae00")
+	gmat.emission_energy_multiplier = 0.45
+	if core:
+		core.material_override = gmat
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color("fff5c0")
+	smat.metallic = 0.95
+	smat.roughness = 0.15
+	for st in straps:
+		st.material_override = smat
+	if get_node_or_null("GoldLbl") == null:
+		var lb := Label3D.new()
+		lb.name = "GoldLbl"
+		lb.text = "GOLDEN BALE"
+		lb.font_size = 34
+		lb.outline_size = 10
+		lb.modulate = Color("ffd21a")
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.no_depth_test = true
+		lb.position = Vector3(0, 1.38, 0)
+		add_child(lb)

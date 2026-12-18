@@ -77,6 +77,22 @@ var wh_entered := false
 var wh_tut_step := -1
 var _stockout_warned := false
 var auto_cut_t := 0.0
+var trial_loc := ""
+var fever_pct := 0.0
+var fever_t := 0.0
+var fever_extended := false
+var camion_side_job: Dictionary = {}
+var auto_reorder_t := 0.0
+var wh_clerk_t := 0.0
+var emerg_active := ""
+var emerg_last_pay := 0
+var emerg_bonus_t := 0.0
+var emerg_cool := 22.0
+var golden_spawned := false
+var energy := 100.0
+var coffee_buff_t := 0.0
+var coffee_buff_speed := 1.0
+var coffee_break_t := 0.0
 var chaos_jobs: Array = []
 var tut_step := -1
 var guide: Node3D
@@ -249,7 +265,7 @@ func _build_scene(c: Dictionary, demo := false, new_station := -1) -> void:
 	world.truck_upg = save.upg("truck")
 	world.fabric = int(c.get("fabric", 0))
 	game_root.add_child(world)
-	world.build(_theme_sky(), _outfit())
+	world.build(_theme_sky(), _outfit(), active_location())
 	world.build_warehouse(int(c.get("level", 1)), save.d.get("wh_stock", {}))
 	opener = Opener.new()
 	opener.game = self
@@ -418,7 +434,22 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 	hud.p2_lbl.visible = not solo
 	cam_target = Vector3(0.5, 0, 0.5)
 	juice.coin_target = hud.coin_screen_pos()
-	sfx.set_music("boss" if cfg["boss"] else "game")
+	fever_pct = 0.0
+	fever_t = 0.0
+	fever_extended = false
+	camion_side_job = {}
+	auto_reorder_t = 0.0
+	wh_clerk_t = 0.0
+	emerg_active = ""
+	emerg_last_pay = 0
+	emerg_bonus_t = 0.0
+	emerg_cool = 18.0
+	golden_spawned = false
+	energy = 100.0
+	coffee_buff_t = 0.0
+	coffee_buff_speed = 1.0
+	coffee_break_t = 0.0
+	_update_music()
 	tut_step = -1
 	sab = {}
 	sab_caught = 0
@@ -428,7 +459,7 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 		sab_plan = []
 	_spawn_cast_figures()
 	if not sab_plan.is_empty() and level >= 11:
-		get_tree().create_timer(4.0).timeout.connect(func() -> void:
+		get_tree().create_timer(1.5).timeout.connect(func() -> void:
 			if state == "play" and level == lv:
 				dialog.bark("chief_watch"))
 	if cfg["tutorial"]:
@@ -444,7 +475,7 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 	if show_new:
 		save.d["stations_seen"] = new_st + 1
 		save.save_game()
-		get_tree().create_timer(1.6).timeout.connect(func() -> void:
+		get_tree().create_timer(0.5).timeout.connect(func() -> void:
 			if state != "play" or mill == null:
 				return
 			mill.pop_new_station(new_st)
@@ -454,7 +485,7 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 			add_shake(0.4)
 			haptic(60))
 	if cfg["boss"]:
-		get_tree().create_timer(8.0).timeout.connect(func() -> void:
+		get_tree().create_timer(3.0).timeout.connect(func() -> void:
 			if state == "play" and event.is_empty():
 				_start_event("vip"))
 
@@ -630,6 +661,7 @@ func _play_update(delta: float) -> void:
 			combo = 0
 	_events_update(delta)
 	_rush_update(delta)
+	_v24_update(delta)
 	_showdown_update(delta)
 	_sabotage_update(delta)
 	_npc_update(delta)
@@ -735,12 +767,23 @@ func bale_unwrapped(b: Bale) -> void:
 	straps_cut += n_s
 	save.mission_event("straps", n_s)
 	var c := 15 + level * 2
-	if hud.cut.last_clean_cut:
-		var bonus_c := 20 + level * 3
+	if b.is_golden:
+		var g_amt := 2 if fever_t > 0.0 else 1
+		save.add_gems(g_amt)
+		save.d["golden_bales"] = int(save.d.get("golden_bales", 0)) + 1
+		add_fever(20.0)
+		sfx.play("golden_gem")
+		juice.world_pop("GOLDEN BALE! +%d GEM" % g_amt, b.global_position + Vector3(0, 1.8, 0), Color("ffd21a"), 44)
+		juice.confetti(Vector2(640, 260), 60)
+		_gain(60 + level * 4, b.global_position + Vector3(0, 1.3, 0), "GOLD +$%d" % int((60 + level * 4) * coin_mult()))
+	elif hud.cut.last_clean_cut:
+		var bonus_c := 14 + level * 2
 		c += bonus_c
 		add_rush("bale", 0.6)
+		add_fever(22.0)
 		_gain(c, b.global_position + Vector3(0, 1.4, 0), "CLEAN CUT! +$%d" % int(c * coin_mult()))
 	else:
+		add_fever(6.0)
 		_gain(c, b.global_position + Vector3(0, 1.2, 0), "+%d" % c)
 	toast("Bale %d opened! Ready for the take-off tower." % (b.slot + 1))
 
@@ -798,9 +841,18 @@ func coin_mult() -> float:
 	if event.get("type", "") == "rush":
 		m *= 2.0
 	if special:
-		m *= 3.0
+		m *= 2.5
 	if rush_t > 0.0:
 		m *= 2.0
+	if fever_t > 0.0:
+		m *= 3.0
+	var ld := Econ.location_def(active_location())
+	m *= float(ld.get("payout_mult", 1.0))
+	var lupg := String(ld.get("upg", ""))
+	if lupg != "":
+		m *= (1.0 + 0.12 * save.upg(lupg))
+	var rk: Dictionary = Econ.CAREER_RANKS[save.career_rank_index()]
+	m *= (1.0 + float(rk.get("wage_bonus", 0.0)) + float(save.d.get("raise_pct", 0)) * 0.01)
 	m *= float(Econ.FABRICS[clampi(fabric_idx, 0, Econ.FABRICS.size() - 1)]["value"])
 	return m
 
@@ -1018,6 +1070,14 @@ func on_job_button(i: int) -> void:
 	hud.job.open(String(j["kind"]), title, int(j["id"]))
 
 func on_job_finished(id: int, ok: bool) -> void:
+	if id == -20:
+		if ok:
+			_complete_camion_side_job()
+		return
+	if id in [-21, -22, -23]:
+		if ok:
+			_complete_emergency(id)
+		return
 	if not ok:
 		return
 	if id >= 0:
@@ -1425,7 +1485,7 @@ func _npc_update(delta: float) -> void:
 	if npc == null or npc_busy:
 		return
 	npc_t += delta
-	var wait := maxf(7.0, 18.0 - 2.0 * save.worker("driver"))
+	var wait := maxf(3.0, 8.0 - 1.5 * save.worker("driver"))
 	if npc_t < wait:
 		return
 	npc_t = 0.0
@@ -1663,7 +1723,16 @@ func _end_shift() -> void:
 		stars = 3
 	var prev_stars := save.stars_of(level)
 	var prev_best := save.best_of(level)
+	if world != null:
+		world.set_blackout(false)
+	save.weekly_event("bales", bales_placed)
+	save.weekly_event("kg", int(kg))
+	if passed:
+		save.record_location_badge(active_location())
+	trial_loc = ""
 	var coins := int(shift_coins)
+	var maint := Econ.maintenance_fee(level, int(cfg.get("stations", 0)), save.worker("maintenance"), coins)
+	coins = maxi(0, coins - maint)
 	if passed:
 		coins += 100 + level * 20
 	var gems := 0
@@ -2078,6 +2147,112 @@ func _run_shot() -> void:
 			await get_tree().create_timer(1.7).timeout
 			dialog.bark("rui_laugh")
 			await get_tree().create_timer(0.4).timeout
+		"v24coffee":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(11)
+			await _frames(8)
+			energy = 30.0
+			forklift.position = World.COFFEE_POS + Vector3(1.8, 0.0, 0.4)
+			forklift.rotation.y = -PI * 0.5
+			dialog.hide_bark()
+			await _frames(18)
+		"v24coffeetalk":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			save.d["orders_done"] = 12
+			save.d["shifts_played"] = 6
+			_start_level_real(11)
+			await _frames(8)
+			energy = 32.0
+			forklift.position = World.COFFEE_POS + Vector3(1.8, 0.0, 0.4)
+			take_coffee_break(false)
+			coffee_break_t = 99.0
+			dialog.hide_bark()
+			await _frames(15)
+		"v24locs":
+			_rich_save()
+			save.d["unlocked"] = 10
+			save.d["coins"] = 35000
+			save.unlock_location("outside")
+			meta.show_screen("home")
+			await _frames(6)
+			meta.open_locations()
+			await _frames(15)
+		"v24fabrica":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(11)
+			await _frames(10)
+			forklift.position = Vector3(-16.0, 0.0, 2.5)
+			forklift.rotation.y = -PI * 0.4
+			dialog.hide_bark()
+			await _frames(20)
+		"v24port":
+			_rich_save()
+			save.unlock_location("port")
+			save.set_location("port")
+			save.d["stations_seen"] = 10
+			_start_level_real(16)
+			await _frames(8)
+			world.warehouse.order_camion(["cotton", "polyester", "viscose", "cotton", "polyester", "cotton", "viscose", "cotton"], 0.05)
+			for i in 45:
+				world.update(0.05, forklift)
+			forklift.position = Vector3(-28.0, 0.0, 2.5)
+			forklift.rotation.y = -PI * 0.5
+			dialog.hide_bark()
+			await _frames(20)
+		"v24fionorte":
+			_rich_save()
+			save.unlock_location("fionorte")
+			save.set_location("fionorte")
+			save.d["stations_seen"] = 10
+			_start_level_real(25)
+			await _frames(10)
+			forklift.position = Vector3(-20.0, 0.0, 1.5)
+			forklift.rotation.y = PI * 0.35
+			dialog.hide_bark()
+			await _frames(20)
+		"v24sidejob":
+			_rich_save()
+			save.set_location("outside")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			save.d["wh_stock"] = {"cotton": 3, "polyester": 0, "viscose": 3, "recycled": 3, "lyocell": 3, "elastane": 3}
+			_start_level_real(11)
+			await _frames(8)
+			report_stockout_to_chief()
+			start_camion_side_job()
+			dialog.hide_bark()
+			await _frames(15)
+		"v24fever":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(12)
+			await _frames(8)
+			add_fever(100.0)
+			if world.warehouse:
+				world.warehouse.make_golden_bale()
+			dialog.hide_bark()
+			await _frames(15)
+		"v24emerg":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(14)
+			await _frames(8)
+			start_emergency("card_fire")
+			dialog.hide_bark()
+			await _frames(15)
 		"v23wh":
 			save.d["story_on"] = false
 			save.d["fabrics_seen"] = 10
@@ -2122,6 +2297,7 @@ func _run_shot() -> void:
 			save.d["story_on"] = false
 			save.d["fabrics_seen"] = 10
 			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
 			save.d["wh_stock"] = {"cotton": 4, "polyester": 0, "viscose": 4, "recycled": 4, "lyocell": 4, "elastane": 4}
 			_start_level_real(10)
 			await _frames(5)
@@ -2160,7 +2336,8 @@ func _run_shot() -> void:
 			save.d["story_on"] = false
 			save.d["fabrics_seen"] = 10
 			save.d["stations_seen"] = 10
-			_start_level_real(10)
+			save.d["fabrics_seen"] = 10
+			_start_level_real(11)
 			await _frames(5)
 			sab_plan = []
 			var cb := world.spawn_bale(opener.slot_pos(1), 0.0)
@@ -2358,7 +2535,7 @@ func _run_autotest() -> void:
 	await _frames(3)
 	# ---- economy
 	print("[economy]")
-	_ok(Econ.upgrade_cost("fork_speed", 0) == 120, "upgrade base cost")
+	_ok(Econ.upgrade_cost("fork_speed", 0) == 450, "upgrade base cost")
 	_ok(Econ.upgrade_cost("fork_speed", 3) > Econ.upgrade_cost("fork_speed", 2), "upgrade cost grows")
 	_ok(Econ.level_config(10)["boss"] and not Econ.level_config(11)["boss"], "boss every 10th")
 	var prev := 0.0
@@ -2385,8 +2562,8 @@ func _run_autotest() -> void:
 	_ok(Econ.offline_earnings(600, 100) == 1000, "10 min x 100/min = 1000")
 	_ok(Econ.offline_earnings(48 * 3600, 10) == int(GameConfig.OFFLINE_CAP_HOURS * 60 * 10), "offline cap")
 	var w := {"driver": 1, "carding": 2}
-	_ok(Econ.idle_rate_per_min(w, 2) == 8.0, "workers at unbuilt stations earn nothing")
-	_ok(Econ.idle_rate_per_min(w, 3) > 8.0, "carding worker earns once built")
+	_ok(Econ.idle_rate_per_min(w, 2) == 6.0, "workers at unbuilt stations earn nothing")
+	_ok(Econ.idle_rate_per_min(w, 3) > 6.0, "carding worker earns once built")
 	# ---- save/load
 	print("[save]")
 	var s2 := Save.new()
@@ -2410,7 +2587,7 @@ func _run_autotest() -> void:
 	_ok((s3.d["missions"] as Array).size() == 3, "3 daily missions")
 	_ok(s3.free_spin_available(), "free spin available")
 	s3.use_spin(true)
-	_ok(not s3.free_spin_available() and s3.ad_spins_left() == 3, "free spin used, 3 ad spins left")
+	_ok(not s3.free_spin_available() and s3.ad_spins_left() == 2, "free spin used, 2 ad spins left")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://autotest_save.json"))
 	# ---- ad stubs
 	print("[ads]")
@@ -2663,6 +2840,7 @@ func _run_autotest() -> void:
 	await _test_name()
 	await _test_v22()
 	await _test_v23()
+	await _test_v24()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -3121,7 +3299,7 @@ func _show_results_with_reaction(res: Dictionary) -> void:
 		dialog.big_reaction(String(r[0]), bool(r[2]), 2.4)
 	else:
 		dialog.bark(String(r[0]), 1.9)
-	get_tree().create_timer(2.5 if big else 1.7).timeout.connect(func() -> void:
+	get_tree().create_timer(1.1 if big else 0.9).timeout.connect(func() -> void:
 		if state != "results":
 			return
 		dialog.hide_reaction()
@@ -3642,20 +3820,22 @@ func _test_v22() -> void:
 	meta.open_garage("fork")
 	await _frames(3)
 	_ok(meta.garage_preview != null, "garage opens with a live 3D preview")
-	_ok(meta.garage_buy("fork", "neon") and save.coins() == 100000 - 12000, "buy Neon Turbo with coins")
+	_ok(meta.garage_buy("fork", "neon") and save.coins() == 100000 - 65000, "buy Neon Turbo with coins")
 	await _frames(3)
 	_ok(save.owns("fork", "neon") and String(save.d["equip"]["fork"]) == "neon", "neon owned + equipped")
 	_ok(forklift.finish == "neon", "forklift rebuilt with the neon finish in real time")
 	_ok(not meta.garage_buy("fork", "boss") or save.coins() >= 0, "boss luxury purchase guarded")
 	save.d["coins"] = 0
 	_ok(not meta.garage_buy("fork", "rust"), "can't buy with no coins")
-	meta.on_reward("skin:horn:truck")
-	_ok(save.owns("horn", "truck") and String(save.d["equip"]["horn"]) == "truck", "Truck Airhorn unlocked by rewarded ad + equipped")
+	for _ai in 4:
+		meta.on_reward("skin:horn:truck")
+	_ok(save.owns("horn", "truck") and String(save.d["equip"]["horn"]) == "truck", "Truck Airhorn unlocked by 4 rewarded ads + equipped")
 	meta.on_reward("skin:fork:rust")
-	_ok(not save.owns("fork", "rust") and int((save.d["ad_progress"] as Dictionary).get("rust", 0)) == 1, "rusted vintage needs 2 ads (1/2)")
-	meta.on_reward("skin:fork:rust")
-	_ok(save.owns("fork", "rust"), "rusted vintage unlocked after 2 ads")
-	save.d["coins"] = 9000
+	_ok(not save.owns("fork", "rust") and int((save.d["ad_progress"] as Dictionary).get("rust", 0)) == 1, "rusted vintage needs 6 ads (1/6)")
+	for _ai in 5:
+		meta.on_reward("skin:fork:rust")
+	_ok(save.owns("fork", "rust"), "rusted vintage unlocked after 6 ads")
+	save.d["coins"] = 50000
 	_ok(meta.garage_buy("theme", "modern"), "buy Clean Modern theme")
 	await _frames(3)
 	_ok(world.theme == 5, "theme applied to the mill (sky 5)")
@@ -3687,7 +3867,7 @@ func _test_v22() -> void:
 	save.d["login_day"] = 6
 	_ok(save.streak_index() == 6, "consecutive days keep the streak (day 7 next)")
 	var r7 := save.claim_login()
-	_ok(r7.has("skin") and save.owns("fork", "gold") and int(r7.get("coins", 0)) == 2500, "day 7: big prize + Golden Tycoon")
+	_ok(int(r7.get("gems", 0)) == 15 and int(r7.get("coins", 0)) == 900, "day 7: balanced prize (900 coins + 15 gems)")
 	_ok(not save.login_available() and int(save.d["login_day"]) == 7, "claimed once per day")
 	save.d["login_last"] = Save.today() - 1
 	save.d["login_day"] = 2
@@ -3705,10 +3885,10 @@ func _test_v22() -> void:
 	var ads0 := save.ad_spins_left()
 	meta.on_reward("spin")
 	await get_tree().create_timer(4.2).timeout
-	_ok(ads0 == 3 and save.ad_spins_left() == 2, "watch-ad extra spin (3 per day)")
+	_ok(ads0 == 2 and save.ad_spins_left() == 1, "watch-ad extra spin (2 per day)")
 	save.use_spin(false)
 	save.use_spin(false)
-	_ok(save.ad_spins_left() == 0, "ad spins capped at 3 per day")
+	_ok(save.ad_spins_left() == 0, "ad spins capped at 2 per day")
 	meta.clear_modal()
 	save.d["daily_auto_day"] = 0
 	save.d["login_last"] = Save.today() - 1
@@ -3780,7 +3960,7 @@ func _test_v22() -> void:
 			tinted += 1
 	_ok(world.fabric == 5 and tinted > 0, "recycled air-jet shift: coloured bales (%d)" % tinted)
 	_ok(mill.fabric_nodes.size() == 3, "extra yarn machinery + helper workers in the mill")
-	_ok(absf(coin_mult() - 1.55) < 0.01, "recycled air-jet pays x1.55")
+	_ok(coin_mult() >= 1.55, "recycled air-jet pays >= x1.55 (with location bonus)")
 	print("[v2.2 polish]")
 	var path := rui_path(RUI_ENTRY, Vector3(-2.6, 0, -1.4))
 	var clean := true
@@ -3945,10 +4125,14 @@ func _complete_active_order() -> void:
 	sfx.play("cash")
 	honk(true)
 	save.d["orders_done"] = int(save.d.get("orders_done", 0)) + 1
+	save.record_yarn(String(ord.get("id", "")))
+	save.weekly_event("orders", 1)
+	add_fever(35.0 if perfect else 14.0)
 	# Rotate to next order
 	shift_orders.remove_at(active_order_idx)
-	if shift_orders.is_empty():
-		shift_orders = Econ.generate_orders(level, Save.today())
+	if shift_orders.size() < 2:
+		for no in Econ.generate_orders(level, Save.today()):
+			shift_orders.append(no)
 	active_order_idx = clampi(active_order_idx, 0, shift_orders.size() - 1)
 	if opener != null and not shift_orders.is_empty():
 		opener.set_pattern(shift_orders[active_order_idx]["recipe"])
@@ -3981,9 +4165,13 @@ func report_stockout_to_chief() -> void:
 			manifest.append(mid)
 	while manifest.size() < 4:
 		manifest.append(miss if miss != "" else "cotton")
+	var fee := Econ.truck_fee(level, false)
+	if save.coins() >= fee:
+		save.add_coins(-fee)
 	dialog.bark("wh_order_truck")
-	wh.order_camion(manifest, 12.0)
-	juice.banner("CHIEF ORDERED CAMION!", "Arriving at warehouse dock in 12s", Color("7fe8ff"), 1.3)
+	wh.order_camion(manifest, 8.0)
+	_spawn_camion_side_job()
+	juice.banner("CAMION DISPATCHED!", "Do the side job for INSTANT arrival! (-$%d fee)" % fee, Color("7fe8ff"), 1.3)
 	sfx.play("chime")
 
 func rush_camion_now() -> void:
@@ -4203,3 +4391,456 @@ func _test_v23() -> void:
 	_ok(s22.coins() == 12345 and int(s22.d["wh_stock"]["cotton"]) == 4 and not bool(s22.d["wh_tut_done"]), "v2.2 save migrates cleanly to v2.3")
 	goto_menu()
 	await _frames(2)
+
+
+# ================================================================ v2.4: Locations, Zero-Wait, Music, Fever, Emergencies, Golden Bale
+func active_location() -> String:
+	return trial_loc if trial_loc != "" else save.location()
+
+func start_location_trial(lid: String) -> void:
+	trial_loc = lid
+	start_level(int(save.d["unlocked"]))
+	juice.banner("LOCATION TRIAL!", "Testing " + String(Econ.location_def(lid)["name"]), Color("7fe8ff"), 1.3)
+
+func _update_music() -> void:
+	if state != "play":
+		return
+	var track := Sfx.music_for_context(active_location(), level, bool(cfg.get("boss", false)), rush_t > 0.0, fever_t > 0.0)
+	sfx.set_music(track)
+
+func next_order_preview() -> String:
+	if shift_orders.size() >= 2:
+		return String(shift_orders[1].get("title", ""))
+	return ""
+
+func _v24_update(delta: float) -> void:
+	# 1. Fever timer & forklift speed boost
+	if fever_t > 0.0:
+		fever_t -= delta
+		if fever_t <= 0.0:
+			fever_t = 0.0
+			fever_extended = false
+			if forklift:
+				forklift.boost = 1.4 if boost_on else 1.0
+			_update_music()
+			toast("Fever ended! Keep chaining perfects to trigger again!")
+
+	# 1b. Energy / Fatigue drain & Coffee buff
+	var drain_rate := maxf(0.45, 1.05 - 0.10 * save.upg("coffee_machine"))
+	if coffee_buff_t > 0.0:
+		coffee_buff_t = maxf(0.0, coffee_buff_t - delta)
+		if coffee_buff_t <= 0.0:
+			coffee_buff_speed = 1.0
+	else:
+		energy = maxf(0.0, energy - drain_rate * delta)
+	if forklift != null and fever_t <= 0.0:
+		var base_b := 1.4 if boost_on else 1.0
+		if coffee_buff_t > 0.0:
+			forklift.boost = maxf(base_b, coffee_buff_speed)
+		elif energy < 25.0:
+			forklift.boost = base_b * 0.85
+		else:
+			forklift.boost = base_b
+	if coffee_break_t > 0.0:
+		coffee_break_t -= delta
+		if coffee_break_t <= 0.0 and hud.coffee_card.visible:
+			close_coffee_break()
+
+	# 2. Emergency 2x ad banner timer
+	if emerg_bonus_t > 0.0:
+		emerg_bonus_t = maxf(0.0, emerg_bonus_t - delta)
+
+	# 3. Chief Fernanda auto-reorder early (before stockouts happen!)
+	auto_reorder_t += delta
+	if auto_reorder_t >= 1.2:
+		auto_reorder_t = 0.0
+		_check_chief_auto_reorder()
+
+	# 4. Warehouse Clerk worker auto-sorts parked camion bales
+	var clerk_lv := save.worker("wh_clerk")
+	if clerk_lv > 0 and world != null and world.warehouse != null and world.warehouse.camion_state == "parked":
+		wh_clerk_t += delta
+		var iv := maxf(3.0, 9.0 - float(clerk_lv))
+		if wh_clerk_t >= iv:
+			wh_clerk_t = 0.0
+			_clerk_sort_one_bale()
+
+	# 5. Spawn 1 Golden Bale per shift after 2 bales placed
+	if not golden_spawned and bales_placed >= 2 and world != null and world.warehouse != null:
+		golden_spawned = true
+		var gb := world.warehouse.make_golden_bale()
+		if gb != null:
+			toast("A shiny GOLDEN BALE appeared in the warehouse! Cut it for Gems!", 3.0)
+			sfx.play("chime", 1.25)
+
+	# 6. Random Machine Emergencies (card fire, card jam, blackout)
+	if not autotest and emerg_active == "" and not cfg.get("tutorial", false) and level >= 3:
+		emerg_cool -= delta
+		if emerg_cool <= 0.0:
+			emerg_cool = randf_range(32.0, 48.0)
+			var kinds := ["card_fire", "card_jam", "blackout"]
+			start_emergency(kinds[randi() % kinds.size()])
+
+func _check_chief_auto_reorder() -> void:
+	if world == null or world.warehouse == null:
+		return
+	var wh := world.warehouse
+	if wh.camion_state != "away":
+		return
+	var need_mats: Array[String] = []
+	for mid in Econ.unlocked_materials(level):
+		if wh.stock_of(mid) <= 1:
+			need_mats.append(mid)
+	if need_mats.is_empty():
+		return
+	var ld := Econ.location_def(active_location())
+	var target_n := int(ld.get("camion_bales", 6)) + save.upg("loc_outside_upg")
+	var manifest: Array[String] = []
+	for mid in need_mats:
+		manifest.append(mid)
+		manifest.append(mid)
+	var unl := Econ.unlocked_materials(level)
+	while manifest.size() < target_n:
+		manifest.append(unl[manifest.size() % unl.size()])
+	var fee := Econ.truck_fee(level, true)
+	if save.coins() >= fee:
+		save.add_coins(-fee)
+	wh.order_camion(manifest, 8.0)
+	_spawn_camion_side_job()
+	toast("Chief Fernanda auto-ordered %d bales! Do the side job for instant truck!" % manifest.size(), 3.0)
+
+func _clerk_sort_one_bale() -> void:
+	if world == null or world.warehouse == null:
+		return
+	var wh := world.warehouse
+	for b in world.bales:
+		if is_instance_valid(b) and b.in_camion and not b.carried:
+			var r_idx := Econ.material_index(b.material_id)
+			b.in_camion = false
+			wh.place_on_rack(b, r_idx)
+			toast("Warehouse Clerk sorted a %s bale!" % b.material_id.capitalize(), 1.8)
+			return
+
+const SIDE_JOBS := [
+	{"id": "sweep", "kind": "tap", "title": "SWEEP FIBRE PILE!", "btn": "SWEEP FIBRE -> INSTANT TRUCK!"},
+	{"id": "card_jam", "kind": "timing", "title": "CLEAR CARD JAM!", "btn": "CLEAR JAM -> INSTANT TRUCK!"},
+	{"id": "catch_rui", "kind": "tap", "title": "CATCH RUI SABOTAGING!", "btn": "CATCH RUI -> INSTANT TRUCK!"},
+	{"id": "deliver_cones", "kind": "hold", "title": "DELIVER YARN CONES!", "btn": "SHIP CONES -> INSTANT TRUCK!"},
+	{"id": "fix_coffee", "kind": "tap", "title": "FIX ESPRESSO MACHINE!", "btn": "FIX CAFE -> INSTANT TRUCK!"},
+]
+
+func _spawn_camion_side_job() -> void:
+	camion_side_job = SIDE_JOBS[randi() % SIDE_JOBS.size()].duplicate()
+
+func start_camion_side_job() -> void:
+	if camion_side_job.is_empty():
+		_spawn_camion_side_job()
+	hud.cut.visible = false
+	hud.job.open(String(camion_side_job["kind"]), String(camion_side_job["title"]), -20)
+
+func _complete_camion_side_job() -> void:
+	camion_side_job = {}
+	save.d["side_jobs"] = int(save.d.get("side_jobs", 0)) + 1
+	add_fever(22.0)
+	var pay := 60 + level * 4
+	_gain(pay, forklift.global_position + Vector3(0, 2.0, 0), "SIDE JOB +$%d!" % int(pay * coin_mult()))
+	if world != null and world.warehouse != null:
+		world.warehouse.rush_camion()
+	juice.banner("TRUCK ARRIVING NOW!", "Side job done — zero waiting!", Color("8dffb0"), 1.2)
+	sfx.play("levelup", 1.15, -4.0)
+
+func add_fever(amt: float) -> void:
+	if fever_t > 0.0:
+		return
+	var ld := Econ.location_def(active_location())
+	var mult := float(ld.get("fever_mult", 1.0)) + (0.10 * save.upg("loc_fionorte_upg") if active_location() == "fionorte" else 0.0)
+	fever_pct = minf(100.0, fever_pct + amt * mult)
+	if fever_pct >= 100.0:
+		fever_pct = 0.0
+		fever_t = 12.0
+		fever_extended = false
+		save.d["fevers"] = int(save.d.get("fevers", 0)) + 1
+		save.weekly_event("fevers", 1)
+		if forklift:
+			forklift.boost = 1.65
+		_update_music()
+		sfx.play("fever_start")
+		juice.banner("FEVER MODE! x3 COINS!", "12s super speed & triple earnings!", Color("ff44d6"), 1.5)
+		juice.confetti(Vector2(640, 220), 100)
+		add_shake(0.45)
+
+func on_fever_ad_extend() -> void:
+	if fever_t <= 0.0 or fever_extended:
+		return
+	meta._rewarded("fever_extend")
+
+func _apply_fever_extend() -> void:
+	if fever_t <= 0.0 or fever_extended:
+		return
+	fever_t += 10.0
+	fever_extended = true
+	toast("FEVER extended +10 seconds!", 2.5)
+	sfx.play("fever_start")
+
+func start_emergency(kind: String) -> void:
+	emerg_active = kind
+	match kind:
+		"card_fire":
+			chaos_jobs.append({"id": -21, "kind": "tap", "label": "CARD FIRE! EXTINGUISH!", "color": Color("dc2626")})
+			juice.banner("CARD MACHINE FIRE!", "Extinguish fast for a big reward!", Color("ff4a3a"), 1.4)
+			sfx.play("bell")
+		"card_jam":
+			chaos_jobs.append({"id": -22, "kind": "timing", "label": "CARD ROLLER JAM! FIX!", "color": Color("ea580c")})
+			juice.banner("CARD ROLLER JAM!", "Clear the jam quickly!", Color("f97316"), 1.4)
+			sfx.play("clang")
+		"blackout":
+			if world != null:
+				world.set_blackout(true)
+			chaos_jobs.append({"id": -23, "kind": "hold", "label": "MILL BLACKOUT! BREAKER!", "color": Color("7c3aed")})
+			juice.banner("MILL BLACKOUT!", "Hold the breaker to restore power!", Color("a855f7"), 1.4)
+			sfx.play("warn")
+	add_shake(0.4)
+
+func _complete_emergency(id: int) -> void:
+	_clear_chaos_job(id)
+	if emerg_active == "blackout" and world != null:
+		world.set_blackout(false)
+	emerg_active = ""
+	save.d["emergencies"] = int(save.d.get("emergencies", 0)) + 1
+	add_fever(30.0)
+	var pay := 90 + level * 8
+	emerg_last_pay = pay
+	emerg_bonus_t = 10.0
+	_gain(pay, forklift.global_position + Vector3(0, 2.2, 0), "EMERGENCY FIXED! +$%d" % int(pay * coin_mult()))
+	juice.banner("EMERGENCY CLEARED!", "+$%d · Tap AD for 2x bonus!" % int(pay * coin_mult()), Color("8dffb0"), 1.3)
+	sfx.play("levelup")
+
+func on_emergency_ad_double() -> void:
+	if emerg_bonus_t <= 0.0 or emerg_last_pay <= 0:
+		return
+	meta._rewarded("emerg_2x")
+
+func _apply_emergency_double() -> void:
+	if emerg_last_pay <= 0:
+		return
+	var amt := emerg_last_pay
+	emerg_bonus_t = 0.0
+	emerg_last_pay = 0
+	_gain(amt, forklift.global_position + Vector3(0, 2.2, 0), "2x EMERGENCY +$%d!" % int(amt * coin_mult()))
+	sfx.play("cash")
+
+func _test_v24() -> void:
+	print("[v2.4 locations + zero-wait + music + fever + emergency + golden + economy]")
+	# 1. Location select, switch, unlock & save persistence
+	_ok(Econ.LOCATIONS.size() == 4, "4 work locations defined")
+	var loc_p := "user://test_v24_loc.json"
+	var sv := Save.new()
+	sv.load_game(loc_p)
+	sv.unlock_location("port")
+	sv.set_location("port")
+	sv.save_game()
+	var sv2 := Save.new()
+	sv2.load_game(loc_p)
+	_ok(sv2.location() == "port" and sv2.has_location("port"), "location switch & save persists")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(loc_p))
+
+	# 2. Music track switching across locations, high level, Rush, and Fever
+	_ok(Sfx.music_for_context("fabrica", 1, false, false, false) == "loc_fabrica", "fabrica early track")
+	_ok(Sfx.music_for_context("fabrica", 18, false, false, false) == "loc_fabrica_hi", "fabrica high-level track")
+	_ok(Sfx.music_for_context("outside", 5, false, false, false) == "loc_outside", "outside yard track")
+	_ok(Sfx.music_for_context("port", 10, false, false, false) == "loc_port", "port dock track")
+	_ok(Sfx.music_for_context("fionorte", 20, false, false, false) == "loc_fionorte", "fionorte showdown track")
+	_ok(Sfx.music_for_context("fabrica", 5, false, true, false) == "rush_hi", "rush track")
+	_ok(Sfx.music_for_context("fabrica", 5, false, false, true) == "fever", "fever track")
+	for tr in ["loc_fabrica", "loc_fabrica_hi", "loc_outside", "loc_port", "loc_fionorte", "rush_hi", "fever"]:
+		_ok(ResourceLoader.exists("res://music/%s.ogg" % tr), "music file exists: " + tr)
+
+	# 3. Side job immediately triggers truck arrival + Chief auto-reorder
+	save.unlock_location("port")
+	save.set_location("port")
+	trial_loc = ""
+	_start_level_real(11)
+	await _frames(4)
+	_ok(world.loc_id == "port" and world.warehouse.loc_id == "port", "port location built in 3D")
+	_ok(sfx.current_music() == "loc_port", "music switched to loc_port")
+	report_stockout_to_chief()
+	_ok(world.warehouse.camion_state == "ordered" and not camion_side_job.is_empty(), "side job spawned when camion ordered")
+	_complete_camion_side_job()
+	_ok(world.warehouse.camion_state == "arriving", "side job instantly rushed camion")
+	# Test Chief auto-reorder
+	world.warehouse.camion_state = "away"
+	save.d["wh_stock"] = {"cotton": 1, "polyester": 4, "viscose": 4, "recycled": 4, "lyocell": 4, "elastane": 4}
+	for b in world.bales.duplicate():
+		if is_instance_valid(b) and b.rack_idx == 0:
+			world.remove_bale(b)
+	_check_chief_auto_reorder()
+	_ok(world.warehouse.camion_state == "ordered", "Chief Fernanda auto-reorders when stock <= 1")
+
+	# 4. Fever mode (3x coins + music crossfade)
+	var m_before := coin_mult()
+	add_fever(100.0)
+	_ok(fever_t > 10.0, "Fever mode activates at 100%")
+	_ok(coin_mult() >= m_before * 2.9, "Fever grants 3x coins")
+	_ok(sfx.current_music() == "fever", "Fever crossfades to fever music")
+
+	# 5. Machine emergencies (blackout lighting toggle + fix reward)
+	var prev_e := int(save.d.get("emergencies", 0))
+	start_emergency("blackout")
+	_ok(emerg_active == "blackout" and world.sun.light_energy < 0.3, "blackout emergency dims mill lights")
+	_complete_emergency(-23)
+	_ok(emerg_active == "" and world.sun.light_energy > 0.5, "fixing blackout restores mill lights")
+	_ok(int(save.d.get("emergencies", 0)) == prev_e + 1, "emergency completion tracked")
+
+	# 6. Golden Bale creation & gem reward on Tesoura cut
+	var gb := world.spawn_bale(opener.slot_pos(0), 0.0)
+	gb.set_material("cotton")
+	gb.set_golden(true)
+	gb.slot = 0
+	var gems_before := save.gems()
+	bale_unwrapped(gb)
+	_ok(save.gems() >= gems_before + 1, "Golden Bale grants gems on cut")
+	world.remove_bale(gb)
+
+	# 7. Economy rebalance: steep curves, multi-day total cost, ad daily caps, career ranks, expenses, v2.3 migration
+	var c0 := Econ.upgrade_cost("fork_speed", 0)
+	var c1 := Econ.upgrade_cost("fork_speed", 1)
+	_ok(float(c1) / float(c0) >= 1.65 and float(c1) / float(c0) <= 1.80, "upgrade curve 1.65-1.80x per level")
+	var tot_cost := Econ.total_max_economy_cost()
+	var daily_income_est := 6000 # realistic ~10 shifts/day * ~600 net coins
+	_ok(tot_cost >= daily_income_est * 30, "total max cost (%d) requires >= 30 days of play" % tot_cost)
+	_ok(Econ.truck_fee(10, false) > Econ.truck_fee(10, true) and Econ.maintenance_fee(10, 3, 0, 1000) > 0, "operating expenses work")
+	_ok(Econ.career_rank_index(0, 0, 0) == 0 and Econ.career_rank_index(150, 700000, 500) == 6, "career rank ladder Rookie -> Owner")
+	# Daily ad cap & cooldown
+	var ad_sv := Save.new()
+	ad_sv.d = Save.defaults()
+	_ok(ad_sv.can_watch_item_ad("gold"), "ad watch allowed initially")
+	ad_sv.record_item_ad("gold")
+	_ok(not ad_sv.can_watch_item_ad("gold") and ad_sv.item_ad_cooldown_left() > 0, "ad cooldown blocks rapid repeat")
+	ad_sv.d["ad_last_ts"] = Save.now() - 120
+	ad_sv.record_item_ad("gold")
+	ad_sv.d["ad_last_ts"] = Save.now() - 120
+	_ok(not ad_sv.can_watch_item_ad("gold") and ad_sv.item_ads_today("gold") == Save.MAX_ADS_PER_ITEM_DAY, "daily ad cap (2/day) enforced")
+	# v2.3 save migration (keeps owned skins/upgrades, unlocks outside for lv>=3, caps absurd >500k coins -> gems)
+	var mig_p := "user://test_v23_mig.json"
+	var f := FileAccess.open(mig_p, FileAccess.WRITE)
+	f.store_string(JSON.stringify({
+		"ver": 2, "coins": 800000, "gems": 120, "unlocked": 6,
+		"skins": {"fork": ["classic", "gold"], "outfit": ["orange"], "theme": ["sunny"], "horn": ["classic"]},
+		"upgrades": {"fork_speed": 4}
+	}))
+	f.close()
+	var mig_sv := Save.new()
+	mig_sv.load_game(mig_p)
+	_ok(mig_sv.owns("fork", "gold") and mig_sv.upg("fork_speed") == 4, "v2.3 migration keeps owned items & upgrades")
+	_ok(mig_sv.has_location("fabrica") and mig_sv.has_location("outside"), "v2.3 migration unlocks outside for lv>=3")
+	_ok(mig_sv.coins() == 500000 and mig_sv.gems() == 132, "v2.3 migration caps >500k coins & converts excess to gems")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(mig_p))
+	# 8. Coffee Machine: energy drain, refill, coin deduction, buff, ad hook, gossip rotation, raise & promotion
+	save.d["coins"] = 500
+	save.d["orders_done"] = 10
+	save.d["shifts_played"] = 6
+	save.d["last_raise_shift"] = -99
+	save.d["raise_pct"] = 0
+	save.d["promoted_rank"] = 0
+	save.d["stats"]["kg"] = 5000.0
+	energy = 40.0
+	var c_before := save.coins()
+	var drank := take_coffee_break(false)
+	_ok(drank and energy > 80.0 and save.coins() == c_before - 25 and coffee_buff_t > 10.0, "coffee refills energy, deducts $25, grants buff")
+	# Free ad coffee doubles buff without costing coins
+	var c_before2 := save.coins()
+	take_coffee_break(true, 2.0)
+	_ok(save.coins() == c_before2 and coffee_buff_t > 30.0, "ad free 2x coffee costs $0 and doubles buff")
+	close_coffee_break()
+	# Promotion trigger when rank met (5 shifts, 2500 kg, 5 orders -> Operator rank 1)
+	var promo := on_coffee_ask_raise()
+	_ok(bool(promo.get("promoted", false)) and int(save.d["promoted_rank"]) == 1, "promotion triggers when career rank met")
+	# Raise approval on good stats + cooldown blocks spam
+	safety = 0
+	var r_ok := on_coffee_ask_raise()
+	_ok(bool(r_ok.get("ok", false)) and int(save.d["raise_pct"]) == 5, "raise approved on strong stats (+5%)")
+	var r_cd := on_coffee_ask_raise()
+	_ok(not bool(r_cd.get("ok", false)) and String(r_cd.get("reason", "")) == "cooldown", "raise cooldown prevents spamming")
+	# Raise denied when safety incidents occurred
+	save.d["shifts_played"] = 10
+	safety = 2
+	var r_no := Econ.evaluate_raise(save.d, safety)
+	_ok(not bool(r_no.get("ok", false)) and String(r_no.get("reason", "")) == "safety", "Sr. Armando denies raise after safety incidents")
+	# Gossip rotation: 32 unique lines without repeats
+	_ok(Econ.COFFEE_GOSSIP.size() >= 30, "30+ mill gossip lines defined (%d)" % Econ.COFFEE_GOSSIP.size())
+	var g_sv := Save.new()
+	g_sv.d = Save.defaults()
+	var g_set := {}
+	for i in Econ.COFFEE_GOSSIP.size():
+		g_set[String(g_sv.next_gossip()["text"])] = true
+	_ok(g_set.size() == Econ.COFFEE_GOSSIP.size(), "gossip rotates full pool without repeats")
+
+
+
+# ================================================================ v2.4: Coffee Machine Time, Gossip & Raise/Promotion Talks
+func take_coffee_break(free_ad := false, mult_dur := 1.0) -> bool:
+	var tier := save.upg("coffee_tier")
+	var cd := Econ.coffee_def(tier)
+	var cost := 0 if free_ad else int(cd["cost"])
+	if not free_ad and save.coins() < cost:
+		toast("Need $%d for a %s — or watch AD for a free coffee!" % [cost, String(cd["name"])], 2.5)
+		return false
+	if cost > 0:
+		save.add_coins(-cost)
+	energy = minf(100.0, energy + float(cd["energy"]))
+	coffee_buff_speed = float(cd["speed"])
+	coffee_buff_t = (float(cd["dur"]) + 3.0 * save.upg("coffee_machine")) * mult_dur
+	save.d["cafes_drunk"] = int(save.d.get("cafes_drunk", 0)) + 1
+	sfx.play("coffee_pour")
+	var g := save.next_gossip()
+	# Apply real gameplay hint if gossip carries one
+	if String(g.get("hint", "")) == "demand":
+		add_fever(8.0)
+	if hud.coffee_card != null:
+		var rk_now := save.career_rank_index()
+		var promo_ready := rk_now > int(save.d.get("promoted_rank", 0))
+		hud.coffee_title.text = "COFFEE BREAK · %s (+%d%% Energy)" % [String(cd["name"]).to_upper(), int(cd["energy"])]
+		hud.coffee_gossip_lbl.text = "%s: \"%s\"" % [String(g["who"]), String(g["text"])]
+		hud.coffee_raise_btn.text = "CLAIM PROMOTION!" if promo_ready else "ASK FOR RAISE (+5%)"
+		hud.coffee_raise_btn.visible = true
+		hud.coffee_card.visible = true
+		coffee_break_t = 3.2
+	return true
+
+func close_coffee_break() -> void:
+	coffee_break_t = 0.0
+	if hud.coffee_card != null:
+		hud.coffee_card.visible = false
+
+func on_coffee_ask_raise() -> Dictionary:
+	var rk_now := save.career_rank_index()
+	if rk_now > int(save.d.get("promoted_rank", 0)):
+		save.d["promoted_rank"] = rk_now
+		save.add_gems(5)
+		save.save_game()
+		var rname := String(Econ.CAREER_RANKS[rk_now]["name"])
+		hud.coffee_gossip_lbl.text = "Chief Fernanda: \"PROMOTED TO %s! +5 Gems & higher shift wage!\"" % rname.to_upper()
+		hud.coffee_raise_btn.visible = false
+		juice.banner("PROMOTED TO %s!" % rname.to_upper(), "+5 Gems & permanent wage boost!", Color("ffd21a"), 1.6)
+		juice.confetti(Vector2(640, 220), 90)
+		sfx.play("levelup")
+		coffee_break_t = 2.8
+		return {"promoted": true, "rank": rname}
+	var res := Econ.evaluate_raise(save.d, safety)
+	save.d["last_raise_shift"] = int(save.d.get("shifts_played", 0))
+	if bool(res["ok"]):
+		save.d["raise_pct"] = int(res["new_pct"])
+		save.save_game()
+		sfx.play("cash")
+		juice.banner("RAISE APPROVED!", "Permanent +%d%% shift pay!" % int(res["new_pct"]), Color("8dffb0"), 1.4)
+	else:
+		if res.has("goal_orders"):
+			save.d["raise_goal_orders"] = int(res["goal_orders"])
+		sfx.play("fail", 1.1, -6.0)
+	hud.coffee_gossip_lbl.text = "%s: \"%s\"" % [String(res["who"]), String(res["line"])]
+	hud.coffee_raise_btn.visible = false
+	coffee_break_t = 2.8
+	return res
+
+func on_coffee_ad_double() -> void:
+	meta._rewarded("coffee_2x")

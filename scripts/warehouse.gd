@@ -32,8 +32,10 @@ var camion_state := "away"   # away, ordered, arriving, parked, leaving
 var camion_timer := 0.0
 var camion_manifest: Array[String] = []
 var _t := 0.0
+var loc_id := "fabrica"
 
-func build(w: World, g: Node, level: int, stock_dict: Dictionary) -> void:
+func build(w: World, g: Node, level: int, stock_dict: Dictionary, loc := "fabrica") -> void:
+	loc_id = loc
 	world = w
 	game = g
 	_build_shell()
@@ -360,7 +362,10 @@ func order_camion(mats: Array[String], wait_sec := 12.0) -> void:
 
 func rush_camion() -> void:
 	if camion_state == "ordered":
-		camion_timer = 0.05
+		camion_timer = 0.0
+		camion_state = "arriving"
+		camion.visible = true
+		camion.position = CAMION_HOME + Vector3(0, 0, 4.0)
 
 func _spawn_camion_bales() -> void:
 	var n := mini(camion_manifest.size(), camion_slots.size())
@@ -396,7 +401,7 @@ func update(delta: float, forklift: Node3D) -> void:
 	if forklift != null and is_instance_valid(forklift):
 		var d_door := Vector2(forklift.position.x - WALL_X, forklift.position.z - DOOR_Z).length()
 		near_door = d_door < 5.5
-	var target_open := 1.0 if near_door else 0.0
+	var target_open := 1.0 if (near_door or loc_id == "fabrica") else 0.0
 	door_open = lerpf(door_open, target_open, 1.0 - exp(-6.0 * delta))
 	if door_slat != null:
 		door_slat.position.y = lerpf(2.8, 3.85, door_open)
@@ -423,7 +428,7 @@ func update(delta: float, forklift: Node3D) -> void:
 				camion.visible = true
 				camion.position = CAMION_HOME + Vector3(0, 0, 14.0)
 		"arriving":
-			camion.position.z = move_toward(camion.position.z, CAMION_HOME.z, delta * 6.5)
+			camion.position.z = move_toward(camion.position.z, CAMION_HOME.z, delta * 18.0)
 			if absf(camion.position.z - CAMION_HOME.z) < 0.05:
 				camion.position = CAMION_HOME
 				camion_state = "parked"
@@ -436,7 +441,59 @@ func update(delta: float, forklift: Node3D) -> void:
 				if game and game.has_method("on_camion_unloaded"):
 					game.on_camion_unloaded()
 		"leaving":
-			camion.position.z += delta * 7.0
+			camion.position.z += delta * 18.0
 			if camion.position.z > CAMION_HOME.z + 18.0:
 				camion.visible = false
 				camion_state = "away"
+
+
+func _sign(pos: Vector3, txt: String, col: Color, fsz := 36, rot_y := 0.0) -> Label3D:
+	var lb := Label3D.new()
+	lb.text = txt
+	lb.font_size = fsz
+	lb.outline_size = 10
+	lb.modulate = col
+	lb.position = pos
+	lb.rotation.y = rot_y
+	add_child(lb)
+	return lb
+
+func _build_location_props() -> void:
+	if loc_id == "port":
+		# Rail tracks along the loading dock
+		for rx in [-32.0, -30.0]:
+			U.add_box(self, Vector3(0.14, 0.08, 18.0), Vector3(rx, 0.04, 1.5), U.mat(Color("5b6570"), 0.4, 0.7))
+		for rz in range(-6, 10, 1):
+			U.add_box(self, Vector3(2.8, 0.06, 0.25), Vector3(-31.0, 0.03, float(rz)), U.mat(Color("5a4430"), 0.9))
+		# Corrugated shipping containers (Brazil & USA Cotton)
+		var c1 := U.add_box(self, Vector3(2.6, 2.8, 6.2), Vector3(-35.0, 1.4, -3.5), U.mat(Color("1f6fb2"), 0.45, 0.35))
+		_sign(Vector3(-33.6, 2.0, -3.5), "BRASIL COTTON\nSANTOS PORT", Color("ffd21a"), 34, PI * 0.5)
+		var c2 := U.add_box(self, Vector3(2.6, 2.8, 6.2), Vector3(-35.0, 1.4, 4.2), U.mat(Color("c6382b"), 0.45, 0.35))
+		_sign(Vector3(-33.6, 2.0, 4.2), "USA COTTON\nMEMPHIS RAIL", Color("ffffff"), 34, PI * 0.5)
+		# Stacked top container
+		U.add_box(self, Vector3(2.6, 2.6, 6.2), Vector3(-35.0, 4.1, -3.5), U.mat(Color("2f855a"), 0.45, 0.35))
+		# Yellow Port Gantry Crane legs & beam
+		for gz in [-6.5, 8.5]:
+			U.add_box(self, Vector3(0.45, 7.0, 0.45), Vector3(-33.2, 3.5, gz), U.mat(Color("f5b818"), 0.35, 0.4))
+			U.add_box(self, Vector3(0.45, 7.0, 0.45), Vector3(-28.6, 3.5, gz), U.mat(Color("f5b818"), 0.35, 0.4))
+			U.add_box(self, Vector3(5.2, 0.55, 0.55), Vector3(-30.9, 7.0, gz), U.mat(Color("f5b818"), 0.35, 0.4))
+		var _u1 := c1
+		var _u2 := c2
+	elif loc_id == "fionorte":
+		# Rival crimson banners & steel trusses
+		for bz in [-4.5, 2.5]:
+			U.add_box(self, Vector3(0.18, 1.8, 4.5), Vector3(-33.2, 3.8, bz), U.mat(Color("b91c1c"), 0.5))
+			_sign(Vector3(-33.0, 3.8, bz), "FIONORTE\nRIVAL MILL", Color("ffd21a"), 36, PI * 0.5)
+		for hx in [-28.0, -22.0, -16.0]:
+			U.add_box(self, Vector3(0.35, 0.9, 0.35), Vector3(hx, 0.45, -7.2), U.mat(Color("ef4444"), 0.4))
+	elif loc_id == "fabrica":
+		# Warm indoor ceiling cross-beams linking hall directly to spinning floor
+		for bz in [-5.0, 0.0, 5.0]:
+			U.add_box(self, Vector3(19.0, 0.35, 0.4), Vector3(-23.5, 5.4, bz), U.mat(Color("475569"), 0.5, 0.5))
+
+func make_golden_bale() -> Bale:
+	for b in world.bales:
+		if is_instance_valid(b) and b.rack_idx >= 0 and not b.carried and not b.is_golden:
+			b.set_golden(true)
+			return b
+	return null

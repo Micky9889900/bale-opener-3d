@@ -13,26 +13,34 @@ const STATIONS := [
 ]
 
 const UPGRADES := [
-	{"id": "fork_speed", "name": "Forklift Speed", "desc": "+8% drive speed", "base": 120, "max": 15},
-	{"id": "lift_speed", "name": "Lift Speed", "desc": "+12% fork speed & +0.1 m height", "base": 100, "max": 10},
-	{"id": "carry2", "name": "Heavy Forks", "desc": "Carry 2 bales (Lv 2: 3 bales)", "base": 2500, "max": 2},
-	{"id": "tower_speed", "name": "Tower Power", "desc": "+10% take-off speed", "base": 150, "max": 15},
-	{"id": "slots", "name": "Extra Slot", "desc": "+1 bale slot on the line", "base": 900, "max": 2},
-	{"id": "truck", "name": "Bigger Truck", "desc": "+2 bales per truck load", "base": 400, "max": 3},
-	{"id": "quota_bonus", "name": "Quality Bonus", "desc": "+5% fibre counted", "base": 200, "max": 10},
-	{"id": "coin_bonus", "name": "Better Prices", "desc": "+10% coins per kg", "base": 180, "max": 12},
-	{"id": "scissors", "name": "Heavy Tesoura", "desc": "Sharper bale scissors (Lv 3: cuts 2 steel bands per swipe!)", "base": 350, "max": 3},
+	{"id": "fork_speed", "name": "Forklift Speed", "desc": "+8% drive speed", "base": 450, "max": 20},
+	{"id": "lift_speed", "name": "Lift Speed", "desc": "+12% fork speed & +0.1 m height", "base": 400, "max": 15},
+	{"id": "carry2", "name": "Heavy Forks", "desc": "Carry 2 bales (Lv 2: 3 bales, Lv 3: +20% lift)", "base": 12000, "max": 3},
+	{"id": "tower_speed", "name": "Tower Power", "desc": "+10% take-off speed", "base": 550, "max": 20},
+	{"id": "slots", "name": "Extra Slot", "desc": "+1 bale slot on the line", "base": 4500, "max": 3},
+	{"id": "truck", "name": "Bigger Truck", "desc": "+2 bales per truck load", "base": 2200, "max": 5},
+	{"id": "quota_bonus", "name": "Quality Bonus", "desc": "+5% fibre counted", "base": 800, "max": 15},
+	{"id": "coin_bonus", "name": "Better Margins", "desc": "+8% coins per kg", "base": 900, "max": 15},
+	{"id": "scissors", "name": "Heavy Tesoura", "desc": "Sharper steel cutters (Lv 3: 2 bands, Lv 5: 3 bands)", "base": 2500, "max": 5},
+	{"id": "loc_fabrica_upg", "name": "Fabrica Carding Line", "desc": "+12% payout inside the Fabrica", "base": 3500, "max": 5, "loc": "fabrica"},
+	{"id": "loc_outside_upg", "name": "Yard Logistics Bay", "desc": "+10% payout & +1 truck bale in Outside Yard", "base": 5000, "max": 5, "loc": "outside"},
+	{"id": "loc_port_upg", "name": "Port Gantry Crane", "desc": "+15% container order payout at Port Dock", "base": 7500, "max": 5, "loc": "port"},
+	{"id": "loc_fionorte_upg", "name": "Showdown Turbo Line", "desc": "+15% FioNorte payout & faster Fever", "base": 9500, "max": 5, "loc": "fionorte"},
+	{"id": "coffee_tier", "name": "Coffee Quality", "desc": "Bica -> Galao -> Double Espresso (stronger buff)", "base": 2800, "max": 2},
+	{"id": "coffee_machine", "name": "Espresso Machine", "desc": "Slower fatigue drain & longer caffeine boost", "base": 3200, "max": 5},
 ]
 
 const WORKERS := [
-	{"id": "driver", "name": "Forklift Driver", "desc": "Auto-delivers bales & earns offline", "base": 600, "value": 8},
-	{"id": "cleaning", "name": "Cleaning Operator", "desc": "Auto-fixes the cleaning line", "base": 500, "value": 6},
-	{"id": "mixing", "name": "Blending Operator", "desc": "Auto-fixes mixing", "base": 800, "value": 9},
-	{"id": "carding", "name": "Carding Operator", "desc": "Auto-fixes carding", "base": 1200, "value": 13},
-	{"id": "drawframe", "name": "Draw Frame Operator", "desc": "Auto-fixes the draw frame", "base": 1700, "value": 17},
-	{"id": "ring", "name": "Ring Doffer", "desc": "Auto-doffs ring bobbins", "base": 2400, "value": 24},
-	{"id": "rotor", "name": "Rotor Technician", "desc": "Auto-cleans rotors", "base": 3200, "value": 30},
-	{"id": "airjet", "name": "Air-Jet Technician", "desc": "Keeps air pressure up", "base": 4200, "value": 38},
+	{"id": "driver", "name": "Forklift Driver", "desc": "Auto-delivers bales & earns offline", "base": 2200, "value": 6},
+	{"id": "wh_clerk", "name": "Warehouse Clerk", "desc": "Auto-sorts camion bales onto racks", "base": 3800, "value": 10},
+	{"id": "maintenance", "name": "Mill Mechanic", "desc": "-10% maintenance cost & helps fix jams", "base": 5200, "value": 14},
+	{"id": "cleaning", "name": "Cleaning Operator", "desc": "Auto-fixes the cleaning line", "base": 1800, "value": 5},
+	{"id": "mixing", "name": "Blending Operator", "desc": "Auto-fixes mixing", "base": 2800, "value": 7},
+	{"id": "carding", "name": "Carding Operator", "desc": "Auto-fixes carding", "base": 4400, "value": 10},
+	{"id": "drawframe", "name": "Draw Frame Operator", "desc": "Auto-fixes the draw frame", "base": 6500, "value": 13},
+	{"id": "ring", "name": "Ring Doffer", "desc": "Auto-doffs ring bobbins", "base": 9200, "value": 18},
+	{"id": "rotor", "name": "Rotor Technician", "desc": "Auto-cleans rotors", "base": 12500, "value": 24},
+	{"id": "airjet", "name": "Air-Jet Technician", "desc": "Keeps air pressure up", "base": 16500, "value": 30},
 ]
 
 static func upgrade_def(id: String) -> Dictionary:
@@ -51,13 +59,13 @@ static func upgrade_cost(id: String, lvl: int) -> int:
 	var d := upgrade_def(id)
 	if d.is_empty():
 		return 0
-	return int(round(float(d["base"]) * pow(1.55, lvl)))
+	return int(round(float(d["base"]) * pow(1.72, lvl)))
 
 static func worker_cost(id: String, lvl: int) -> int:
 	var d := worker_def(id)
 	if d.is_empty():
 		return 0
-	return int(round(float(d["base"]) * pow(1.7, lvl)))
+	return int(round(float(d["base"]) * pow(1.75, lvl)))
 
 static func stations_for_level(level: int) -> int:
 	# level is 1-based
@@ -173,14 +181,14 @@ static func pass_reward(tier: int) -> Dictionary:
 	return {"coins": 150 + tier * 80}
 
 const SPIN := [
-	{"label": "100", "coins": 100, "col": "f6c21c"},
-	{"label": "5 GEMS", "gems": 5, "col": "3fb8ff"},
-	{"label": "300", "coins": 300, "col": "ff7a3d"},
+	{"label": "50", "coins": 50, "col": "f6c21c"},
+	{"label": "2 GEMS", "gems": 2, "col": "3fb8ff"},
+	{"label": "120", "coins": 120, "col": "ff7a3d"},
 	{"label": "BOOST", "boost": 1, "col": "8a5cff"},
 	{"label": "RUSH", "rush": 1, "col": "4cd964"},
-	{"label": "15 GEMS", "gems": 15, "col": "2f6fd6"},
-	{"label": "1000", "coins": 1000, "col": "ff4d6d"},
-	{"label": "JACKPOT", "gems": 50, "col": "ffd21a"},
+	{"label": "5 GEMS", "gems": 5, "col": "2f6fd6"},
+	{"label": "350", "coins": 350, "col": "ff4d6d"},
+	{"label": "JACKPOT", "gems": 15, "col": "ffd21a"},
 ]
 const SPIN_WEIGHTS := [22, 14, 16, 10, 22, 7, 7, 2]
 
@@ -197,7 +205,7 @@ static func spin_pick(r: float) -> int:
 	return 0
 
 const LOGIN := [
-	{"coins": 200}, {"gems": 5}, {"coins": 500, "rush": 1}, {"gems": 10}, {"coins": 1000, "rush": 2}, {"gems": 20}, {"gems": 40, "coins": 2500, "skin": "gold"},
+	{"coins": 80}, {"gems": 2}, {"coins": 180, "rush": 1}, {"gems": 4}, {"coins": 350, "rush": 1}, {"gems": 8}, {"gems": 15, "coins": 900},
 ]
 
 const MISSION_POOL := [
@@ -212,51 +220,65 @@ const MISSION_POOL := [
 ]
 
 const ACHIEVEMENTS := [
-	{"id": "bales", "name": "Bale Mover", "steps": [10, 100, 1000], "gems": [5, 15, 50]},
-	{"id": "kg", "name": "Fibre Factory", "steps": [1000, 20000, 200000], "gems": [5, 20, 60]},
-	{"id": "shifts", "name": "Hard Worker", "steps": [5, 25, 60], "gems": [5, 15, 40]},
-	{"id": "stars", "name": "Star Employee", "steps": [10, 60, 150], "gems": [5, 20, 50]},
-	{"id": "stations", "name": "Mill Builder", "steps": [1, 4, 7], "gems": [5, 15, 40]},
-	{"id": "workers", "name": "Manager", "steps": [1, 5, 15], "gems": [5, 15, 40]},
-	{"id": "combo", "name": "Combo King", "steps": [3, 5, 8], "gems": [5, 10, 25]},
-	{"id": "metal", "name": "Metal Detector", "steps": [5, 25, 100], "gems": [5, 15, 40]},
-	{"id": "bobbins", "name": "Yarn Shipper", "steps": [20, 200, 2000], "gems": [5, 20, 60]},
-	{"id": "versus", "name": "Champion", "steps": [1, 10, 50], "gems": [5, 15, 40]},
+	{"id": "bales", "name": "Bale Mover", "steps": [25, 250, 2000, 10000], "gems": [3, 8, 20, 45]},
+	{"id": "kg", "name": "Fibre Factory", "steps": [2500, 35000, 250000, 1000000], "gems": [3, 10, 25, 55]},
+	{"id": "shifts", "name": "Career Grinder", "steps": [5, 25, 75, 180], "gems": [3, 8, 20, 45]},
+	{"id": "stars", "name": "Star Employee", "steps": [10, 60, 150], "gems": [3, 10, 25]},
+	{"id": "stations", "name": "Mill Builder", "steps": [1, 4, 7], "gems": [3, 8, 20]},
+	{"id": "workers", "name": "Plant Manager", "steps": [1, 6, 20], "gems": [3, 10, 25]},
+	{"id": "combo", "name": "Combo King", "steps": [3, 5, 8], "gems": [2, 6, 15]},
+	{"id": "metal", "name": "Metal Detector", "steps": [5, 30, 120], "gems": [3, 8, 20]},
+	{"id": "bobbins", "name": "Yarn Shipper", "steps": [25, 250, 2500], "gems": [3, 10, 30]},
+	{"id": "versus", "name": "Showdown Champ", "steps": [1, 10, 50], "gems": [3, 8, 25]},
+	{"id": "fevers", "name": "Fever Master", "steps": [3, 15, 60], "gems": [3, 10, 25]},
+	{"id": "emergencies", "name": "Emergency Hero", "steps": [3, 20, 80], "gems": [3, 10, 25]},
+	{"id": "golden", "name": "Golden Cutter", "steps": [2, 12, 50], "gems": [4, 12, 30]},
+	{"id": "side_jobs", "name": "Zero Idle Pro", "steps": [5, 30, 120], "gems": [3, 10, 25]},
+	{"id": "cafes", "name": "Caffeine Veteran", "steps": [10, 50, 100, 300], "gems": [3, 10, 25, 50]},
 ]
 
 const FORK_SKINS := [
 	{"id": "classic", "name": "Classic Yellow", "body": "f8b814", "accent": "2d3138", "cost": {}},
-	{"id": "gold", "name": "Golden Tycoon", "body": "ffcc33", "accent": "b07a10", "cost": {"coins": 25000, "ads": 4}, "metal": true, "finish": "gold"},
-	{"id": "neon", "name": "Neon Turbo", "body": "1b1f33", "accent": "00e5ff", "cost": {"coins": 12000, "ads": 3}, "glow": "00f0ff", "finish": "neon"},
-	{"id": "rust", "name": "Rusted Vintage", "body": "a4582c", "accent": "4a3a2c", "cost": {"coins": 6000, "ads": 2}, "finish": "rust"},
-	{"id": "boss", "name": "Boss Luxury", "body": "17181e", "accent": "e8b923", "cost": {"coins": 40000, "ads": 5}, "metal": true, "finish": "chrome"},
-	{"id": "fire", "name": "Crimson Racer", "body": "d0141e", "accent": "1c1c1c", "cost": {"coins": 8000, "ads": 2}, "finish": "race"},
-	{"id": "ocean", "name": "Ocean Blue", "body": "2f7be0", "accent": "f3f3f3", "cost": {"gems": 20}},
-	{"id": "lime", "name": "Neon Lime", "body": "8de022", "accent": "1d1d1d", "cost": {"ads": 2}},
-	{"id": "candy", "name": "Candy Pink", "body": "ff6fb5", "accent": "ffffff", "cost": {"level": 12}},
-	{"id": "carbon", "name": "Carbon", "body": "33363d", "accent": "ff7a1a", "cost": {"ads": 3}},
-	{"id": "mint", "name": "Mint", "body": "3fd6b0", "accent": "17463b", "cost": {"gems": 35}},
+	{"id": "rust", "name": "Rusted Vintage", "body": "a4582c", "accent": "4a3a2c", "cost": {"coins": 24000, "ads": 6}, "finish": "rust"},
+	{"id": "fire", "name": "Crimson Racer", "body": "d0141e", "accent": "1c1c1c", "cost": {"coins": 38000, "ads": 8}, "finish": "race"},
+	{"id": "neon", "name": "Neon Turbo", "body": "1b1f33", "accent": "00e5ff", "cost": {"coins": 65000, "ads": 10}, "glow": "00f0ff", "finish": "neon"},
+	{"id": "gold", "name": "Golden Tycoon", "body": "ffcc33", "accent": "b07a10", "cost": {"coins": 140000, "ads": 14}, "metal": true, "finish": "gold"},
+	{"id": "boss", "name": "Boss Luxury", "body": "17181e", "accent": "e8b923", "cost": {"coins": 240000, "ads": 18}, "metal": true, "finish": "chrome"},
+	{"id": "titanium", "name": "Titanium Pro", "body": "9aa8b8", "accent": "1f2937", "cost": {"coins": 350000, "ads": 20}, "metal": true, "finish": "chrome"},
+	{"id": "onyx", "name": "Owner's Onyx", "body": "111318", "accent": "ffd21a", "cost": {"coins": 500000, "ads": 24}, "metal": true, "finish": "gold"},
+	{"id": "ocean", "name": "Ocean Blue", "body": "2f7be0", "accent": "f3f3f3", "cost": {"gems": 85}},
+	{"id": "lime", "name": "Neon Lime", "body": "8de022", "accent": "1d1d1d", "cost": {"ads": 6}},
+	{"id": "candy", "name": "Candy Pink", "body": "ff6fb5", "accent": "ffffff", "cost": {"level": 18}},
+	{"id": "carbon", "name": "Carbon", "body": "33363d", "accent": "ff7a1a", "cost": {"ads": 10}},
+	{"id": "mint", "name": "Mint", "body": "3fd6b0", "accent": "17463b", "cost": {"gems": 140}},
+	{"id": "emerald", "name": "Emerald Export", "body": "10b981", "accent": "f6c21c", "cost": {"gems": 220}, "metal": true, "finish": "chrome"},
 ]
 const HORNS := [
 	{"id": "classic", "name": "Classic Beep", "sound": "horn_classic", "col": "f8b814", "cost": {}},
-	{"id": "truck", "name": "Truck Airhorn", "sound": "horn_truck", "col": "ff7a3d", "cost": {"coins": 3000, "ads": 1}},
-	{"id": "whistle", "name": "Mill Whistle", "sound": "horn_whistle", "col": "8dd8ff", "cost": {"coins": 5000, "ads": 2}},
-	{"id": "boss", "name": "Boss Blast", "sound": "horn_boss", "col": "e8b923", "cost": {"coins": 15000, "ads": 3}},
+	{"id": "truck", "name": "Truck Airhorn", "sound": "horn_truck", "col": "ff7a3d", "cost": {"coins": 14000, "ads": 4}},
+	{"id": "whistle", "name": "Mill Whistle", "sound": "horn_whistle", "col": "8dd8ff", "cost": {"coins": 28000, "ads": 6}},
+	{"id": "port_fog", "name": "Port Foghorn", "sound": "horn_port_fog", "col": "3b82f6", "cost": {"coins": 55000, "ads": 8}},
+	{"id": "boss", "name": "Boss Blast", "sound": "horn_boss", "col": "e8b923", "cost": {"coins": 85000, "ads": 10}},
+	{"id": "mill_siren", "name": "Shift Siren", "sound": "horn_mill_siren", "col": "ef4444", "cost": {"coins": 110000, "ads": 12}},
 ]
 const OUTFITS := [
 	{"id": "orange", "name": "Safety Orange", "vest": "ff7a1a", "hat": "ffd21a", "cost": {}},
-	{"id": "lime", "name": "Hi-Vis Lime", "vest": "b6f02a", "hat": "ffffff", "cost": {"gems": 10}},
-	{"id": "blue", "name": "Mill Blue", "vest": "2f6fd6", "hat": "f6c21c", "cost": {"ads": 1}},
-	{"id": "red", "name": "Supervisor", "vest": "d83a2e", "hat": "ffffff", "cost": {"level": 8}},
-	{"id": "purple", "name": "Night Crew", "vest": "7d4cff", "hat": "2a2a2a", "cost": {"gems": 25}},
+	{"id": "lime", "name": "Hi-Vis Lime", "vest": "b6f02a", "hat": "ffffff", "cost": {"gems": 35}},
+	{"id": "blue", "name": "Mill Blue", "vest": "2f6fd6", "hat": "f6c21c", "cost": {"ads": 4}},
+	{"id": "red", "name": "Supervisor", "vest": "d83a2e", "hat": "ffffff", "cost": {"level": 14}},
+	{"id": "port_navy", "name": "Dock Master", "vest": "1d4ed8", "hat": "ffffff", "cost": {"gems": 75}},
+	{"id": "purple", "name": "Night Crew", "vest": "7d4cff", "hat": "2a2a2a", "cost": {"gems": 95}},
+	{"id": "chief_white", "name": "Plant Director", "vest": "f1f5f9", "hat": "e8b923", "cost": {"gems": 150}},
 ]
 const THEMES := [
 	{"id": "sunny", "name": "Classic Teixeira", "sky": 0, "cost": {}},
-	{"id": "night", "name": "Night Shift Neon", "sky": 2, "cost": {"coins": 10000, "ads": 2}},
-	{"id": "sunset", "name": "Sunset Gold", "sky": 1, "cost": {"coins": 6000, "ads": 1}},
-	{"id": "modern", "name": "Clean Modern", "sky": 5, "cost": {"coins": 8000, "ads": 2}},
-	{"id": "winter", "name": "Winter Mill", "sky": 3, "cost": {"ads": 2}},
-	{"id": "sakura", "name": "Sakura Spring", "sky": 4, "cost": {"gems": 45}},
+	{"id": "sunset", "name": "Sunset Gold", "sky": 1, "cost": {"coins": 25000, "ads": 4}},
+	{"id": "modern", "name": "Clean Modern", "sky": 5, "cost": {"coins": 42000, "ads": 6}},
+	{"id": "night", "name": "Night Shift Neon", "sky": 2, "cost": {"coins": 60000, "ads": 8}},
+	{"id": "rainy_port", "name": "Atlantic Rain", "sky": 3, "cost": {"coins": 75000, "ads": 8}},
+	{"id": "winter", "name": "Winter Mill", "sky": 3, "cost": {"ads": 8}},
+	{"id": "foundry", "name": "Steel & Ember", "sky": 1, "cost": {"coins": 130000, "ads": 12}},
+	{"id": "sakura", "name": "Sakura Spring", "sky": 4, "cost": {"gems": 160}},
 ]
 const THEME_COLS := [Color("6fb8ff"), Color("ffb347"), Color("1a1f4a"), Color("e8f4ff"), Color("ffb3d1"), Color("f2f5f8")]
 
@@ -272,7 +294,7 @@ const VIP_ORDERS := [
 ]
 
 static func vip_reward(level: int, order: Dictionary) -> int:
-	return int((180.0 + level * 22.0) * float(order.get("cash", 1.0)))
+	return int((95.0 + level * 11.0) * float(order.get("cash", 1.0)))
 
 # ---------------------------------------------------------------- v2.3: real spinning-mill materials & yarn lines
 const MATERIALS := [
@@ -359,7 +381,7 @@ static func generate_orders(level: int, day: int) -> Array[Dictionary]:
 		for mat_id in rec:
 			m_sum += float(mkt[String(mat_id)]["mult"])
 		var m_avg := m_sum / maxf(1.0, float(rec.size()))
-		o["payout"] = int(round((float(o["base"]) + L * 14.0) * m_avg))
+		o["payout"] = int(round((float(o["base"]) * 0.52 + L * 6.0) * m_avg))
 		o["market_mult"] = snappedf(m_avg, 0.01)
 		o["picked"] = 0
 		o["delivered"] = 0
@@ -393,3 +415,210 @@ static func find_item(list: Array, id: String) -> Dictionary:
 		if it["id"] == id:
 			return it
 	return list[0]
+
+
+# ---------------------------------------------------------------- v2.4: 4 Work Locations, Career Ranks, Expenses & Weekly Goals
+const LOCATIONS := [
+	{
+		"id": "fabrica",
+		"name": "Inside the Fabrica",
+		"short": "FABRICA",
+		"desc": "Warehouse hall attached to the spinning floor. Short drives & fast combos.",
+		"bonus": "+15% Payout · +25% Combo",
+		"unlock_lvl": 1,
+		"cost": 0,
+		"col": "2f80ed",
+		"payout_mult": 1.15,
+		"combo_mult": 1.25,
+		"camion_bales": 6,
+		"fever_mult": 1.0,
+		"sky": 0,
+		"upg": "loc_fabrica_upg",
+	},
+	{
+		"id": "outside",
+		"name": "Outside Yard",
+		"short": "YARD",
+		"desc": "Separate warehouse building, rain & night shifts, bigger supplier trucks.",
+		"bonus": "8-Bale Trucks · Weather Bonus",
+		"unlock_lvl": 3,
+		"cost": 3500,
+		"col": "38a169",
+		"payout_mult": 1.25,
+		"combo_mult": 1.0,
+		"camion_bales": 8,
+		"fever_mult": 1.1,
+		"sky": 2,
+		"upg": "loc_outside_upg",
+	},
+	{
+		"id": "port",
+		"name": "Port / Rail Dock",
+		"short": "PORT DOCK",
+		"desc": "Cotton containers from Brazil & USA unloaded by rail & gantry crane.",
+		"bonus": "+45% Huge Container Orders",
+		"unlock_lvl": 8,
+		"cost": 22000,
+		"col": "0099b8",
+		"payout_mult": 1.45,
+		"combo_mult": 1.1,
+		"camion_bales": 8,
+		"fever_mult": 1.15,
+		"sky": 0,
+		"upg": "loc_port_upg",
+	},
+	{
+		"id": "fionorte",
+		"name": "FioNorte Rival Mill",
+		"short": "FIONORTE",
+		"desc": "High-stakes showdown mill. Beat Rui and win rival yarn contracts back!",
+		"bonus": "+60% Showdown · 1.35x Fever",
+		"unlock_lvl": 15,
+		"cost": 75000,
+		"col": "d83a2e",
+		"payout_mult": 1.60,
+		"combo_mult": 1.2,
+		"camion_bales": 7,
+		"fever_mult": 1.35,
+		"sky": 1,
+		"upg": "loc_fionorte_upg",
+	},
+]
+
+const CAREER_RANKS := [
+	{"id": "rookie", "name": "Rookie", "shifts": 0, "kg": 0, "orders": 0, "wage_bonus": 0.00, "col": "94a3b8"},
+	{"id": "operator", "name": "Operator", "shifts": 5, "kg": 2500, "orders": 5, "wage_bonus": 0.05, "col": "4cd964"},
+	{"id": "senior", "name": "Senior Operator", "shifts": 15, "kg": 12000, "orders": 20, "wage_bonus": 0.10, "col": "38bdf8"},
+	{"id": "leader", "name": "Shift Leader", "shifts": 30, "kg": 40000, "orders": 55, "wage_bonus": 0.16, "col": "f59e0b"},
+	{"id": "supervisor", "name": "Supervisor", "shifts": 55, "kg": 110000, "orders": 120, "wage_bonus": 0.22, "col": "f97316"},
+	{"id": "manager", "name": "Mill Manager", "shifts": 90, "kg": 280000, "orders": 250, "wage_bonus": 0.30, "col": "a855f7"},
+	{"id": "owner", "name": "Mill Owner", "shifts": 150, "kg": 650000, "orders": 500, "wage_bonus": 0.40, "col": "ffd21a"},
+]
+
+const WEEKLY_GOALS := [
+	{"id": "bales", "text": "Move %d bales this week", "n": 80, "reward": {"coins": 900, "gems": 4}},
+	{"id": "kg", "text": "Produce %d kg this week", "n": 15000, "reward": {"coins": 1200, "gems": 5}},
+	{"id": "orders", "text": "Complete %d yarn orders", "n": 18, "reward": {"coins": 1400, "gems": 6}},
+	{"id": "fevers", "text": "Trigger Fever Mode %d times", "n": 6, "reward": {"coins": 1000, "gems": 5}},
+]
+
+const YARN_COLLECTION := [
+	{"id": "cot_ring", "name": "Cotton Ne 24 Ring", "eur_kg": 2.15, "gems": 3},
+	{"id": "poly_ring", "name": "Polyester Ne 30 Ring", "eur_kg": 1.85, "gems": 3},
+	{"id": "pc_6535", "name": "PC 65/35 Air-Jet", "eur_kg": 2.35, "gems": 4},
+	{"id": "cot_denim", "name": "Cotton Ne 20 Denim", "eur_kg": 2.45, "gems": 4},
+	{"id": "vis_jers", "name": "Viscose Ne 30 Jersey", "eur_kg": 2.80, "gems": 5},
+	{"id": "pv_5050", "name": "PV 50/50 Blend", "eur_kg": 2.65, "gems": 5},
+	{"id": "rec_air", "name": "Recycled 50/50 Air-Jet", "eur_kg": 2.55, "gems": 6},
+	{"id": "lyo_cmp", "name": "Lyocell Ne 40 Compact", "eur_kg": 3.65, "gems": 7},
+	{"id": "ela_core", "name": "Core-Spun Elastane", "eur_kg": 5.40, "gems": 8},
+]
+
+static func location_def(id: String) -> Dictionary:
+	for l in LOCATIONS:
+		if String(l["id"]) == id:
+			return l
+	return LOCATIONS[0]
+
+static func career_rank_index(shifts: int, total_kg: float, orders: int) -> int:
+	var idx := 0
+	for i in CAREER_RANKS.size():
+		var r: Dictionary = CAREER_RANKS[i]
+		if shifts >= int(r["shifts"]) and total_kg >= float(r["kg"]) and orders >= int(r["orders"]):
+			idx = i
+	return idx
+
+static func truck_fee(level: int, auto_order: bool) -> int:
+	var raw := 35 + level * 3
+	return int(raw * 0.5) if auto_order else raw
+
+static func maintenance_fee(level: int, stations: int, mech_lvl: int, gross_coins: int) -> int:
+	var base := float(20 + level * 4 + stations * 12)
+	var pct := float(gross_coins) * 0.08
+	var discount := maxf(0.35, 1.0 - mech_lvl * 0.10)
+	return mini(int(gross_coins * 0.25), int(round(maxf(base, pct) * discount)))
+
+static func total_max_economy_cost() -> int:
+	var tot := 0
+	for u in UPGRADES:
+		var mx := int(u["max"])
+		for lv in mx:
+			tot += upgrade_cost(String(u["id"]), lv)
+	for w in WORKERS:
+		for lv in 5:
+			tot += worker_cost(String(w["id"]), lv)
+	for l in LOCATIONS:
+		tot += int(l["cost"])
+	for list in [FORK_SKINS, HORNS, THEMES]:
+		for it in list:
+			var c: Dictionary = it["cost"]
+			if c.has("coins"):
+				tot += int(c["coins"])
+	return tot
+
+
+# ---------------------------------------------------------------- v2.4: Coffee Machine, Gossip (32 lines) & Raise/Promotion
+const COFFEE_TIERS := [
+	{"id": "bica", "name": "Bica", "cost": 25, "energy": 48.0, "speed": 1.15, "dur": 18.0},
+	{"id": "galao", "name": "Galao", "cost": 40, "energy": 72.0, "speed": 1.22, "dur": 22.0},
+	{"id": "double", "name": "Double Espresso", "cost": 65, "energy": 100.0, "speed": 1.30, "dur": 28.0},
+]
+
+const COFFEE_GOSSIP := [
+	{"who": "Bia", "text": "Canteen is serving bacalhau com natas today — grab a plate before the night shift!", "hint": ""},
+	{"who": "Bia", "text": "Heard we're getting a shiny new Rieter carding line next quarter if quotas hold!", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Rui told Sr. Armando his forklift had a flat tyre... on solid rubber wheels.", "hint": ""},
+	{"who": "Bia", "text": "Psst — FioNorte is trying to poach our ring-frame operators with free parking.", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Sr. Armando had two bicas before 7 AM. Mood forecast: strict but fair today.", "hint": ""},
+	{"who": "Bia", "text": "Somebody put sugar in the coffee bean hopper again. Definitely not looking at Rui.", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Keep an eye on the racks, kid — Rui's been hanging around the label printer.", "hint": "sabotage"},
+	{"who": "Bia", "text": "Word from export sales: Paris buyers are hungry for Viscose Jersey this week!", "hint": "vip"},
+	{"who": "Chief Fernanda", "text": "Cotton Ne 24 Ring orders are paying steady — clean cuts keep the boss smiling.", "hint": "demand"},
+	{"who": "Bia", "text": "You didn't hear it from me, rookie, but Fernanda thinks you're due for a raise.", "hint": "raise"},
+	{"who": "Sr. Armando", "text": "In 1988 we unloaded twenty bales before breakfast with one bica and no complaints!", "hint": ""},
+	{"who": "Bia", "text": "The Santos container from Brazil smelled like roasted coffee beans this morning.", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Don't let the carding cans overflow — the new mechanic charges double on Fridays.", "hint": ""},
+	{"who": "Rui", "text": "Enjoy your little espresso, rookie. FioNorte's paying double for fast drivers.", "hint": ""},
+	{"who": "Bia", "text": "Milan denim buyers called twice already — expect a Rotor Denim rush soon!", "hint": "vip"},
+	{"who": "Chief Fernanda", "text": "Who left the warehouse roller door half-open during the rain? My clipboard is soaked!", "hint": ""},
+	{"who": "Bia", "text": "Little tip: alternate Polyester and Cotton on the opener slots for that +50% Perfect Mix!", "hint": ""},
+	{"who": "Sr. Armando", "text": "A clean blowroom makes clean yarn. Sweep those fibre piles, kid!", "hint": ""},
+	{"who": "Bia", "text": "Tokyo's recycled Air-Jet contract is huge — keep Rack D stocked!", "hint": "demand"},
+	{"who": "Chief Fernanda", "text": "Rui claims he 'accidentally' swapped two rack tags. Nobody buys that story.", "hint": "sabotage"},
+	{"who": "Bia", "text": "The espresso machine makes a funny rattle before it jams — give it a quick tap if it does.", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Good shift so far, operator. Keep those steel bands snapping cleanly!", "hint": ""},
+	{"who": "Bia", "text": "Rumour says a golden cotton bale slipped into the Santos shipment. Cut it for gems!", "hint": ""},
+	{"who": "Sr. Armando", "text": "Electricity bills are crazy this month — if a blackout hits, flip the breaker fast!", "hint": ""},
+	{"who": "Bia", "text": "Half the spinning floor runs on bicas and pastel de nata before 9 AM.", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Memphis cotton arrived crisp and dry — best staple length we've seen all year.", "hint": ""},
+	{"who": "Bia", "text": "Did you see Rui's rival forklift? Painted red just to look faster than ours.", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Chain clean cuts and fast deliveries — Fever Mode triples the shift payout!", "hint": ""},
+	{"who": "Bia", "text": "Sr. Armando secretly loves when someone hits 3 stars on a Boss Shift.", "hint": ""},
+	{"who": "Sr. Armando", "text": "Hard work earns promotions here, kid — not smooth talk by the coffee machine!", "hint": "raise"},
+	{"who": "Bia", "text": "Someone left a cone of Lyocell in the break room. Silkiest coaster I've ever seen.", "hint": ""},
+	{"who": "Chief Fernanda", "text": "Short break, strong bica, back on the forks — that's the Yarntown rhythm!", "hint": ""},
+]
+
+const RAISE_COOLDOWN_SHIFTS := 2
+const MAX_RAISE_PCT := 50
+
+static func coffee_def(tier: int) -> Dictionary:
+	return COFFEE_TIERS[clampi(tier, 0, COFFEE_TIERS.size() - 1)]
+
+static func evaluate_raise(save_d: Dictionary, shift_safety: int) -> Dictionary:
+	var cur_pct := int(save_d.get("raise_pct", 0))
+	if cur_pct >= MAX_RAISE_PCT:
+		return {"ok": false, "reason": "max", "who": "Sr. Armando", "line": "You're already at top pay (+%d%%), kid! Own the mill next!" % cur_pct}
+	var shifts := int(save_d.get("shifts_played", 0))
+	var last_s := int(save_d.get("last_raise_shift", -99))
+	if shifts - last_s < RAISE_COOLDOWN_SHIFTS:
+		var wait_s := RAISE_COOLDOWN_SHIFTS - (shifts - last_s)
+		return {"ok": false, "reason": "cooldown", "who": "Chief Fernanda", "line": "Easy, rookie — you just asked! Work %d more shift(s) first." % wait_s}
+	var orders := int(save_d.get("orders_done", 0))
+	var req_orders := (cur_pct / 5 + 1) * 4
+	if shift_safety >= 2:
+		return {"ok": false, "reason": "safety", "who": "Sr. Armando", "line": "A raise? The line tripped %d times this shift! Keep it clean first." % shift_safety, "goal_orders": req_orders}
+	if orders < req_orders:
+		var need := req_orders - orders
+		return {"ok": false, "reason": "orders", "who": "Sr. Armando", "line": "Not yet, kid — complete %d more yarn orders (%d/%d) and ask again." % [need, orders, req_orders], "goal_orders": req_orders}
+	return {"ok": true, "add_pct": 5, "new_pct": cur_pct + 5, "who": "Chief Fernanda", "line": "You've earned it! Permanent +5%% shift pay approved (now +%d%%)!" % (cur_pct + 5)}

@@ -146,6 +146,25 @@ class SlotStrip extends Control:
 				draw_colored_polygon(PackedVector2Array([Vector2(cx, rr.position.y + 6), Vector2(cx - 9, rr.position.y - 8), Vector2(cx + 9, rr.position.y - 8)]), Color("f27a12"))
 
 var game: Node
+var loc_pill: Label
+var pick_next: Label
+var fever_panel: Panel
+var fever_fill: ColorRect
+var fever_lbl: Label
+var fever_border: ReferenceRect
+var fever_ad_btn: Button
+var side_job_btn: Button
+var emerg_ad_btn: Button
+var energy_panel: Panel
+var energy_fill: ColorRect
+var energy_lbl: Label
+var cafe_btn: Button
+var coffee_card: Panel
+var coffee_title: Label
+var coffee_gossip_lbl: Label
+var coffee_raise_btn: Button
+var coffee_ad_btn: Button
+var coffee_go_btn: Button
 var font: Font
 var root: Control
 var play_ui: Control
@@ -450,6 +469,7 @@ func build(g: Node) -> void:
 	root.theme = th
 	_build_play()
 	_build_v2()
+	_build_v24()
 	_build_v22()
 	_build_versus()
 	_build_howto()
@@ -794,6 +814,7 @@ func update_play(delta: float) -> void:
 	fl.lift_input = clampf(li, -1.0, 1.0)
 	p1_lbl.text = "FORKS %.1f m" % fl.fork_h + ("   CARRYING" if fl.carried else "")
 	_update_v2(delta)
+	_update_v24(delta)
 	p2_lbl.text = "SOLO - YOU DO BOTH JOBS" if game.solo else "PLAYER 2 - OPENER OPERATOR"
 
 # ======================= v2 additions =======================
@@ -989,3 +1010,153 @@ func update_versus(_delta: float) -> void:
 			f2.lift_input = 1.0
 		if Input.is_key_pressed(KEY_PAGEDOWN):
 			f2.lift_input = -1.0
+
+func _build_v24() -> void:
+	# Location pill (top center-left under coin bar)
+	loc_pill = _label(play_ui, "FABRICA", 16, Color("7fe8ff"), HORIZONTAL_ALIGNMENT_LEFT)
+	_place(loc_pill, Control.PRESET_TOP_LEFT, Vector2(226, 86), Vector2(260, 26))
+
+	# NEXT order preview under pick list
+	pick_next = _label(play_ui, "", 15, Color("9fc5ff"), HORIZONTAL_ALIGNMENT_LEFT)
+	_place(pick_next, Control.PRESET_TOP_LEFT, Vector2(18, 258), Vector2(320, 22))
+
+	# Glowing Fever screen border
+	fever_border = ReferenceRect.new()
+	fever_border.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fever_border.border_color = Color("ff3df0")
+	fever_border.border_width = 10.0
+	fever_border.editor_only = false
+	fever_border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fever_border.visible = false
+	play_ui.add_child(fever_border)
+
+	# Fever bar (left side, right beside Rush meter)
+	fever_panel = Panel.new()
+	fever_panel.add_theme_stylebox_override("panel", _style(Color("26113b"), 10))
+	fever_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_ui.add_child(fever_panel)
+	_place(fever_panel, Control.PRESET_TOP_LEFT, Vector2(82, 286), Vector2(58, 170))
+	fever_fill = ColorRect.new()
+	fever_fill.color = Color("ff44d6")
+	fever_fill.position = Vector2(8, 148)
+	fever_fill.size = Vector2(42, 0)
+	fever_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fever_panel.add_child(fever_fill)
+	fever_lbl = _label(fever_panel, "FEVER\n0%", 13, Color("ffe8ff"))
+	fever_lbl.position = Vector2(0, 4)
+	fever_lbl.size = Vector2(58, 42)
+
+	# Rewarded Ad: +10s FEVER button
+	fever_ad_btn = UI.button(play_ui, "AD: +10s FEVER", Color("d63384"), func() -> void: game.on_fever_ad_extend(), 18, Vector2(205, 48))
+	_place(fever_ad_btn, Control.PRESET_CENTER_TOP, Vector2(-102, 188), Vector2(205, 48))
+	fever_ad_btn.visible = false
+
+	# Side-job button while camion is on the way (finishing makes truck arrive immediately!)
+	side_job_btn = UI.button(play_ui, "SIDE JOB -> TRUCK!", Color("0ea5e9"), func() -> void: game.start_camion_side_job(), 18, Vector2(270, 56))
+	_place(side_job_btn, Control.PRESET_CENTER_BOTTOM, Vector2(-135, -158), Vector2(270, 56))
+	side_job_btn.visible = false
+
+
+	# Energy / Fatigue meter (top-left next to Rush/Fever)
+	energy_panel = Panel.new()
+	energy_panel.add_theme_stylebox_override("panel", _style(Color("1f1a14"), 10))
+	energy_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_ui.add_child(energy_panel)
+	_place(energy_panel, Control.PRESET_TOP_LEFT, Vector2(146, 286), Vector2(54, 170))
+	energy_fill = ColorRect.new()
+	energy_fill.color = Color("22c55e")
+	energy_fill.position = Vector2(7, 148)
+	energy_fill.size = Vector2(40, 114)
+	energy_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	energy_panel.add_child(energy_fill)
+	energy_lbl = _label(energy_panel, "CAFE\n100%", 12, Color("fff7ed"))
+	energy_lbl.position = Vector2(0, 4)
+	energy_lbl.size = Vector2(54, 42)
+
+	# Quick CAFE drive-up button
+	cafe_btn = UI.button(play_ui, "CAFE ($25)", Color("b45309"), func() -> void: game.take_coffee_break(false), 18, Vector2(175, 52))
+	_place(cafe_btn, Control.PRESET_BOTTOM_LEFT, Vector2(548, -86), Vector2(175, 52))
+	cafe_btn.visible = false
+
+	# Coffee Break + Mill Gossip + Raise/Promotion card (2-3s snappy break, never dead wait!)
+	coffee_card = Panel.new()
+	coffee_card.add_theme_stylebox_override("panel", _style(Color("2b1b12"), 20))
+	play_ui.add_child(coffee_card)
+	_place(coffee_card, Control.PRESET_CENTER, Vector2(-340, -170), Vector2(680, 320))
+	coffee_card.visible = false
+	var cv := VBoxContainer.new()
+	cv.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cv.offset_left = 22; cv.offset_right = -22; cv.offset_top = 16; cv.offset_bottom = -16
+	cv.add_theme_constant_override("separation", 10)
+	coffee_card.add_child(cv)
+	coffee_title = UI.label(cv, "COFFEE BREAK · BICA", 26, Color("ffd21a"), HORIZONTAL_ALIGNMENT_CENTER)
+	coffee_gossip_lbl = UI.label(cv, "", 20, Color("fff7ed"), HORIZONTAL_ALIGNMENT_CENTER)
+	coffee_gossip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	coffee_gossip_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var ch := HBoxContainer.new()
+	ch.alignment = BoxContainer.ALIGNMENT_CENTER
+	ch.add_theme_constant_override("separation", 12)
+	cv.add_child(ch)
+	coffee_raise_btn = UI.button(ch, "ASK FOR RAISE (+5%)", Color("2563eb"), func() -> void: game.on_coffee_ask_raise(), 17, Vector2(215, 50))
+	coffee_ad_btn = UI.button(ch, "AD: FREE 2x CAFE", Color("7c3aed"), func() -> void: game.on_coffee_ad_double(), 17, Vector2(205, 50))
+	coffee_go_btn = UI.button(ch, "SIP & GO!", Color("16a34a"), func() -> void: game.close_coffee_break(), 18, Vector2(150, 50))
+
+	# Rewarded Ad: 2x Emergency Reward button
+	emerg_ad_btn = UI.button(play_ui, "AD: 2x EMERGENCY!", Color("f59e0b"), func() -> void: game.on_emergency_ad_double(), 18, Vector2(240, 50))
+	_place(emerg_ad_btn, Control.PRESET_CENTER_TOP, Vector2(118, 188), Vector2(240, 50))
+	emerg_ad_btn.visible = false
+
+func _update_v24(_delta: float) -> void:
+	if loc_pill != null:
+		var ldef := Econ.location_def(game.active_location())
+		var rk: Dictionary = Econ.CAREER_RANKS[game.save.career_rank_index()]
+		loc_pill.text = "%s · %s" % [String(ldef["short"]), String(rk["name"]).to_upper()]
+	if pick_next != null:
+		var nx: String = game.next_order_preview()
+		pick_next.text = ("NEXT: " + nx) if nx != "" else ""
+	# Fever bar + glowing border
+	var fp := clampf(float(game.fever_pct) / 100.0, 0.0, 1.0)
+	var ft := float(game.fever_t)
+	if ft > 0.0:
+		var frac := clampf(ft / 12.0, 0.0, 1.0)
+		fever_fill.size.y = 114.0 * frac
+		fever_fill.position.y = 158.0 - fever_fill.size.y
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015)
+		fever_fill.color = Color("ffd21a").lerp(Color("ff3df0"), pulse)
+		fever_lbl.text = "FEVER\nx3 %ds" % int(ceil(ft))
+		fever_border.visible = true
+		fever_border.border_color = Color("ffd21a").lerp(Color("ff3df0"), pulse)
+		fever_ad_btn.visible = not game.fever_extended
+	else:
+		fever_fill.size.y = 114.0 * fp
+		fever_fill.position.y = 158.0 - fever_fill.size.y
+		fever_fill.color = Color("ff44d6")
+		fever_lbl.text = "FEVER\n%d%%" % int(game.fever_pct)
+		fever_border.visible = false
+		fever_ad_btn.visible = false
+	# Side job button while truck is ordered
+	if side_job_btn != null:
+		var sj: Dictionary = game.camion_side_job
+		var show_sj: bool = (not sj.is_empty()) and game.world != null and game.world.warehouse != null and game.world.warehouse.camion_state == "ordered"
+		side_job_btn.visible = show_sj
+		if show_sj:
+			side_job_btn.text = String(sj.get("btn", "SIDE JOB -> TRUCK!"))
+
+	# Energy meter + CAFE button
+	if energy_fill != null:
+		var ef := clampf(float(game.energy) / 100.0, 0.0, 1.0)
+		energy_fill.size.y = 114.0 * ef
+		energy_fill.position.y = 158.0 - energy_fill.size.y
+		energy_fill.color = Color("22c55e") if ef > 0.45 else (Color("f59e0b") if ef > 0.25 else Color("ef4444"))
+		energy_lbl.text = "BUFF\n%ds" % int(ceil(game.coffee_buff_t)) if game.coffee_buff_t > 0.0 else "CAFE\n%d%%" % int(game.energy)
+	if cafe_btn != null:
+		var near_c: bool = game.world != null and game.forklift != null and game.world.near_coffee(game.forklift.position)
+		var show_c: bool = (near_c or game.energy < 40.0) and not coffee_card.visible
+		cafe_btn.visible = show_c
+		if show_c:
+			var cd := Econ.coffee_def(game.save.upg("coffee_tier"))
+			cafe_btn.text = "%s ($%d)" % [String(cd["name"]).to_upper(), int(cd["cost"])]
+
+	# 2x Emergency Reward ad button
+	if emerg_ad_btn != null:
+		emerg_ad_btn.visible = game.emerg_bonus_t > 0.0 and game.emerg_last_pay > 0
