@@ -165,6 +165,12 @@ var coffee_gossip_lbl: Label
 var coffee_raise_btn: Button
 var coffee_ad_btn: Button
 var coffee_go_btn: Button
+var bph_panel: Panel
+var bph_fill: ColorRect
+var bph_lbl: Label
+var feed_streak_lbl: Label
+var grade_lbl: Label
+var gem_skip_btn: Button
 var font: Font
 var root: Control
 var play_ui: Control
@@ -1101,6 +1107,37 @@ func _build_v24() -> void:
 	coffee_ad_btn = UI.button(ch, "AD: FREE 2x CAFE", Color("7c3aed"), func() -> void: game.on_coffee_ad_double(), 17, Vector2(205, 50))
 	coffee_go_btn = UI.button(ch, "SIP & GO!", Color("16a34a"), func() -> void: game.close_coffee_break(), 18, Vector2(150, 50))
 
+
+	# v2.5: Live Bales/Hour (BPH) Production Target bar (top-right below shift header)
+	bph_panel = Panel.new()
+	bph_panel.add_theme_stylebox_override("panel", _style(Color("122645"), 10))
+	bph_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_ui.add_child(bph_panel)
+	_place(bph_panel, Control.PRESET_TOP_RIGHT, Vector2(-318, 86), Vector2(220, 38))
+	bph_fill = ColorRect.new()
+	bph_fill.color = Color("38bdf8")
+	bph_fill.position = Vector2(6, 26)
+	bph_fill.size = Vector2(0, 7)
+	bph_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bph_panel.add_child(bph_fill)
+	bph_lbl = _label(bph_panel, "BPH: 0 / 40 (0%)", 14, Color("e0f2fe"))
+	bph_lbl.position = Vector2(4, 3)
+	bph_lbl.size = Vector2(212, 22)
+
+	# v2.5: Perfect Feed streak badge (right above Flow meter)
+	feed_streak_lbl = _label(play_ui, "", 16, Color("8dffb0"))
+	_place(feed_streak_lbl, Control.PRESET_TOP_RIGHT, Vector2(-190, 130), Vector2(180, 26))
+
+	# v2.5: Bale Grade Stamp popup (A+, A, B, C)
+	grade_lbl = _label(play_ui, "", 44, Color("ffd21a"))
+	_place(grade_lbl, Control.PRESET_CENTER_TOP, Vector2(-140, 240), Vector2(280, 56))
+	grade_lbl.visible = false
+
+	# v2.5: 1-Gem Instant Skip Truck button (next to AD Rush Camion)
+	gem_skip_btn = UI.button(play_ui, "1 GEM: INSTANT", Color("f59e0b"), func() -> void: game.gem_rush_camion(), 17, Vector2(165, 52))
+	_place(gem_skip_btn, Control.PRESET_CENTER_BOTTOM, Vector2(-82, -218), Vector2(165, 48))
+	gem_skip_btn.visible = false
+
 	# Rewarded Ad: 2x Emergency Reward button
 	emerg_ad_btn = UI.button(play_ui, "AD: 2x EMERGENCY!", Color("f59e0b"), func() -> void: game.on_emergency_ad_double(), 18, Vector2(240, 50))
 	_place(emerg_ad_btn, Control.PRESET_CENTER_TOP, Vector2(118, 188), Vector2(240, 50))
@@ -1156,6 +1193,33 @@ func _update_v24(_delta: float) -> void:
 		if show_c:
 			var cd := Econ.coffee_def(game.save.upg("coffee_tier"))
 			cafe_btn.text = "%s ($%d)" % [String(cd["name"]).to_upper(), int(cd["cost"])]
+
+
+	# v2.5: Live BPH bar + Feed Streak + Grade Stamp + 1-Gem Truck Skip
+	if bph_panel != null:
+		var bph: float = game.current_bph()
+		var tgt: float = game.bph_target()
+		var pct := int(round(bph / maxf(tgt, 1.0) * 100.0))
+		bph_fill.size.x = 208.0 * clampf(bph / maxf(tgt * 1.2, 1.0), 0.0, 1.0)
+		bph_fill.color = Color("ffd21a") if pct >= 120 else (Color("4cd964") if pct >= 100 else Color("38bdf8"))
+		bph_lbl.text = "BPH: %d/%d (%d%%)" % [int(round(bph)), int(round(tgt)), pct]
+	if feed_streak_lbl != null:
+		if game.feed_streak_t >= 2.0:
+			var fm := 2.0 if game.feed_streak_t >= 8.0 else 1.5
+			feed_streak_lbl.text = "FEED STREAK x%.1f!" % fm
+			feed_streak_lbl.visible = true
+		else:
+			feed_streak_lbl.visible = false
+	if grade_lbl != null:
+		if game.grade_pop_t > 0.0:
+			grade_lbl.visible = true
+			grade_lbl.text = "GRADE " + String(game.grade_pop_txt)
+			grade_lbl.modulate.a = clampf(game.grade_pop_t / 0.35, 0.0, 1.0)
+		else:
+			grade_lbl.visible = false
+	if gem_skip_btn != null:
+		var truck_ord: bool = game.world != null and game.world.warehouse != null and game.world.warehouse.camion_state == "ordered"
+		gem_skip_btn.visible = truck_ord
 
 	# 2x Emergency Reward ad button
 	if emerg_ad_btn != null:

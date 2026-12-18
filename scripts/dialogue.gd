@@ -5,7 +5,7 @@ extends CanvasLayer
 
 signal scene_done(id: String)
 
-const CPS := 48.0
+const CPS := 140.0
 var game: Node
 var root: Control
 var dim: ColorRect
@@ -255,7 +255,7 @@ func play(id: String, done: Callable = Callable()) -> bool:
 		tw.tween_property(act_lbl, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(act_lbl, "modulate:a", 1.0, 0.2)
 		play_sting("sting_drama")
-		act_wait = 1.6
+		act_wait = 0.45
 	else:
 		act_lbl.visible = false
 		act_wait = 0.0

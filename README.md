@@ -8,6 +8,15 @@ Made with Godot 4.8 by FrostCore Games. (v1 was "Bale Opener 3D".)
 ![Level map](docs/v2-map.png)
 ![Mill](docs/v2-mill.png)
 
+## What's New in v2.5 — Zero Waiting Time & High-Dopamine Core Mill Work
+
+- **Waiting Time Cut 50–80%+ Across the Board:** Forklift drive speed (+57%), turn speed (+52%), lift speed (+111%), opener tower travel (+83%) & pluck rate (+40%), camion fallback wait cut to 3.5s with 32 m/s arrival + **1-Gem Instant Skip** & **AD Rush**, 3× faster dialogue typewriter with tap-to-skip, 58% faster hold mini-jobs, 61% faster Lucky Spin, and instant shift-end summary.
+- **Perfect Snip & x2–x10 Combo:** Oscillating golden timing ring on every steel bale band; cutting in the sweet spot triggers a louder twang, brief slow-mo, sparks, and a x2–x10 coin combo!
+- **Cotton Poof Explosion:** Cutting the final steel band bursts the compressed bale in a 24-puff cotton explosion with flying coins.
+- **Contamination Hunt:** Tap realistic mill debris (**PLASTIC**, **STRING**, **METAL**, or rare **GEMS**) right in the freshly opened cotton for instant rewards (or tap to skip with zero forced wait).
+- **Clean Drop & Perfect Feed:** Precise forklift lay-downs award **CLEAN DROP!** bonuses; keeping the opener in the green flow band builds a **FEED STREAK x1.5 / x2.0** multiplier.
+- **Bale Grading (A+ / A / B / C) & Live BPH Target:** Every opened bale earns a mill quality stamp with Fernanda compliments, while the live **Bales/Hour (BPH)** bar pays out at 100%, 120% Overdrive, and Personal Best records!
+
 ## What's New in v2.4 — 4 Work Locations, Zero-Wait Action, Career Economy & Coffee Breaks
 
 - **4 Selectable Work Locations:** Choose from **Inside the Fábrica**, **Outside Yard** (rain & bigger trucks), **Port / Rail Dock** (Brazil & USA cotton containers + huge orders), and **FioNorte Rival Mill** (showdown mode with Rui), each with its own layout, theme, bonus, and daily rewarded-ad trial.

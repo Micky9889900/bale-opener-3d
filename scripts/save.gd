@@ -52,6 +52,10 @@ static func defaults() -> Dictionary:
 		"raise_goal_orders": 0,
 		"promoted_rank": 0,
 		"gossip_seen": [],
+		"best_bph": 0.0,
+		"grade_aplus": 0,
+		"contaminants_cleaned": 0,
+		"clean_drops": 0,
 		"v24_migrated": false,
 		"ad_progress": {},      # skin id -> ads watched
 		"login_day": 0,         # how many calendar days claimed (0..7 cycle)

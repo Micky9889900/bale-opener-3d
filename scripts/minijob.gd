@@ -70,7 +70,7 @@ func _process(delta: float) -> void:
 				needle_dir = 1.0
 		"hold":
 			if holding:
-				progress += delta / 1.3
+				progress += delta / 0.55
 				if sfx and fmod(_t, 0.12) < delta:
 					sfx.play("tick", 0.8 + progress)
 			else:

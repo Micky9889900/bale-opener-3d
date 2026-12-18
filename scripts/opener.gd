@@ -5,7 +5,7 @@ const SP := 1.35
 const LZ := -3.0
 const RAIL_Z := -4.35
 const X0 := 2.0
-const RATE := 750.0
+const RATE := 1050.0
 const KGH_TO_KGS := 1.0 / 120.0
 
 var game: Node
@@ -206,7 +206,7 @@ func update(delta: float) -> void:
 	_t += delta
 	var moving := running and not jammed
 	if moving:
-		tx += tdir * 0.9 * speed_level * delta
+		tx += tdir * 1.65 * speed_level * delta
 		if tx > x_max() + 0.25:
 			tx = x_max() + 0.25
 			tdir = -1.0

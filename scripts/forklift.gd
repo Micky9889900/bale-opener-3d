@@ -1,10 +1,10 @@
 class_name Forklift
 extends CharacterBody3D
 
-const MAX_SPEED := 4.2
-const TURN_RATE := 2.5
+const MAX_SPEED := 6.6
+const TURN_RATE := 3.8
 const FORK_MAX := 2.2
-const LIFT_SPEED := 0.9
+const LIFT_SPEED := 1.9
 const FORK_Z := -1.56
 
 var game: Node
@@ -235,7 +235,7 @@ func _physics_process(delta: float) -> void:
 		target = mx * mag * f * (-0.7 if rev else 1.0)
 	var acc := 11.0
 	if absf(target) > absf(speed) and (signf(target) == signf(speed) or absf(speed) < 0.05):
-		acc = 6.5
+		acc = 13.0
 	speed = move_toward(speed, target, acc * delta)
 	var steer_k := clampf(absf(speed) / 1.2 + 0.35, 0.0, 1.0)
 	turn_vel = lerpf(turn_vel, turn * steer_k, 1.0 - exp(-10.0 * delta))
@@ -255,7 +255,7 @@ func _physics_process(delta: float) -> void:
 	if carried and lift_input < 0.0 and fork_h <= minh + 0.001 and cool <= 0.0 and game:
 		fork_h = minh
 		game.release_bale(self)
-		cool = 0.5
+		cool = 0.15
 	fork_h = clampf(fork_h, minh, FORK_MAX + fork_bonus)
 	if not carried and game:
 		if last_released and is_instance_valid(last_released):

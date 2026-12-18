@@ -400,9 +400,9 @@ func update(delta: float, forklift: Node3D) -> void:
 	var near_door := false
 	if forklift != null and is_instance_valid(forklift):
 		var d_door := Vector2(forklift.position.x - WALL_X, forklift.position.z - DOOR_Z).length()
-		near_door = d_door < 5.5
+		near_door = d_door < 8.5
 	var target_open := 1.0 if (near_door or loc_id == "fabrica") else 0.0
-	door_open = lerpf(door_open, target_open, 1.0 - exp(-6.0 * delta))
+	door_open = lerpf(door_open, target_open, 1.0 - exp(-16.0 * delta))
 	if door_slat != null:
 		door_slat.position.y = lerpf(2.8, 3.85, door_open)
 		door_slat.scale.y = lerpf(1.0, 0.25, door_open)
@@ -428,7 +428,7 @@ func update(delta: float, forklift: Node3D) -> void:
 				camion.visible = true
 				camion.position = CAMION_HOME + Vector3(0, 0, 14.0)
 		"arriving":
-			camion.position.z = move_toward(camion.position.z, CAMION_HOME.z, delta * 18.0)
+			camion.position.z = move_toward(camion.position.z, CAMION_HOME.z, delta * 32.0)
 			if absf(camion.position.z - CAMION_HOME.z) < 0.05:
 				camion.position = CAMION_HOME
 				camion_state = "parked"
@@ -441,7 +441,7 @@ func update(delta: float, forklift: Node3D) -> void:
 				if game and game.has_method("on_camion_unloaded"):
 					game.on_camion_unloaded()
 		"leaving":
-			camion.position.z += delta * 18.0
+			camion.position.z += delta * 32.0
 			if camion.position.z > CAMION_HOME.z + 18.0:
 				camion.visible = false
 				camion_state = "away"

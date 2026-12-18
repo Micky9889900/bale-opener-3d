@@ -93,6 +93,15 @@ var energy := 100.0
 var coffee_buff_t := 0.0
 var coffee_buff_speed := 1.0
 var coffee_break_t := 0.0
+var feed_streak_t := 0.0
+var feed_tick_t := 0.0
+var bph_hit_100 := false
+var bph_hit_120 := false
+var bph_pb_popped := false
+var grade_pop_txt := ""
+var grade_pop_t := 0.0
+var last_bale_grade := ""
+var clean_drop_last := false
 var chaos_jobs: Array = []
 var tut_step := -1
 var guide: Node3D
@@ -144,6 +153,8 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.build(self)
+	hud.cut.perfect_snip.connect(_on_perfect_snip)
+	hud.cut.contaminant_removed.connect(_on_contaminant_removed)
 	meta = Meta.new()
 	add_child(meta)
 	meta.build(self)
@@ -187,9 +198,9 @@ func _ready() -> void:
 func _await_consent_then_name() -> void:
 	var waited := 0.0
 	while not ads.consent_ok and waited < 90.0:
-		await get_tree().create_timer(0.25).timeout
+		await get_tree().create_timer(0.05).timeout
 		waited += 0.25
-	await get_tree().create_timer(0.4).timeout
+	await get_tree().create_timer(0.08).timeout
 	if state == "menu" or state == "map" or state == "meta":
 		meta.clear_modal()
 		meta.open_name_entry(false)
@@ -449,6 +460,15 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 	coffee_buff_t = 0.0
 	coffee_buff_speed = 1.0
 	coffee_break_t = 0.0
+	feed_streak_t = 0.0
+	feed_tick_t = 0.0
+	bph_hit_100 = false
+	bph_hit_120 = false
+	bph_pb_popped = false
+	grade_pop_txt = ""
+	grade_pop_t = 0.0
+	last_bale_grade = ""
+	clean_drop_last = false
 	_update_music()
 	tut_step = -1
 	sab = {}
@@ -459,7 +479,7 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 		sab_plan = []
 	_spawn_cast_figures()
 	if not sab_plan.is_empty() and level >= 11:
-		get_tree().create_timer(1.5).timeout.connect(func() -> void:
+		get_tree().create_timer(0.4).timeout.connect(func() -> void:
 			if state == "play" and level == lv:
 				dialog.bark("chief_watch"))
 	if cfg["tutorial"]:
@@ -475,7 +495,7 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 	if show_new:
 		save.d["stations_seen"] = new_st + 1
 		save.save_game()
-		get_tree().create_timer(0.5).timeout.connect(func() -> void:
+		get_tree().create_timer(0.15).timeout.connect(func() -> void:
 			if state != "play" or mill == null:
 				return
 			mill.pop_new_station(new_st)
@@ -485,7 +505,7 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 			add_shake(0.4)
 			haptic(60))
 	if cfg["boss"]:
-		get_tree().create_timer(3.0).timeout.connect(func() -> void:
+		get_tree().create_timer(1.0).timeout.connect(func() -> void:
 			if state == "play" and event.is_empty():
 				_start_event("vip"))
 
@@ -626,7 +646,7 @@ func _play_update(delta: float) -> void:
 	if world.in_zone(fpos) or world.in_zone(front) or world.in_zone(rear):
 		if zone_cool <= 0.0:
 			safety += 1
-			zone_cool = 3.0
+			zone_cool = 1.0
 			toast("SAFETY! Forklift in the OPERATOR ZONE!")
 			hud.flash_red()
 			sfx.play("warn")
@@ -662,6 +682,7 @@ func _play_update(delta: float) -> void:
 	_events_update(delta)
 	_rush_update(delta)
 	_v24_update(delta)
+	_v25_update(delta)
 	_showdown_update(delta)
 	_sabotage_update(delta)
 	_npc_update(delta)
@@ -785,7 +806,10 @@ func bale_unwrapped(b: Bale) -> void:
 	else:
 		add_fever(6.0)
 		_gain(c, b.global_position + Vector3(0, 1.2, 0), "+%d" % c)
-	toast("Bale %d opened! Ready for the take-off tower." % (b.slot + 1))
+	_grade_bale(b)
+	juice.world_burst("coin", b.global_position + Vector3(0, 1.3, 0), 8)
+	add_shake(0.18)
+	toast("Bale %d opened! Grade %s!" % [b.slot + 1, last_bale_grade])
 
 func _spawn_metal() -> void:
 	var cands: Array[Bale] = []
@@ -1485,7 +1509,7 @@ func _npc_update(delta: float) -> void:
 	if npc == null or npc_busy:
 		return
 	npc_t += delta
-	var wait := maxf(3.0, 8.0 - 1.5 * save.worker("driver"))
+	var wait := maxf(1.2, 3.5 - 0.5 * save.worker("driver"))
 	if npc_t < wait:
 		return
 	npc_t = 0.0
@@ -2147,6 +2171,64 @@ func _run_shot() -> void:
 			await get_tree().create_timer(1.7).timeout
 			dialog.bark("rui_laugh")
 			await get_tree().create_timer(0.4).timeout
+		"v25combo":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(11)
+			await _frames(6)
+			var b0: Bale = opener.slot_bales[0]
+			if b0 != null:
+				hud.cut.open_for(b0, 1, false)
+				hud.cut._cut_strap(0, 160.0, true)
+				hud.cut._cut_strap(1, 160.0, true)
+			dialog.hide_bark()
+			await _frames(8)
+		"v25poof":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(11)
+			await _frames(6)
+			var b1: Bale = opener.slot_bales[0]
+			if b1 != null:
+				hud.cut.open_for(b1, 1, false)
+				for si in hud.cut.strap_n:
+					hud.cut._cut_strap(si, 160.0, true)
+				hud.cut._finish_cut()
+			dialog.hide_bark()
+			await _frames(5)
+		"v25contam":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(11)
+			await _frames(6)
+			var b2: Bale = opener.slot_bales[0]
+			if b2 != null:
+				hud.cut.open_for(b2, 1, false)
+				hud.cut._finish_cut()
+				hud.cut._puffs.clear()
+				hud.cut._contam_t = 99.0
+			dialog.hide_bark()
+			await _frames(6)
+		"v25skipbph":
+			_rich_save()
+			save.set_location("fabrica")
+			save.d["stations_seen"] = 10
+			save.d["fabrics_seen"] = 10
+			_start_level_real(11)
+			await _frames(6)
+			bales_placed = 14
+			run_time = 18.0
+			feed_streak_t = 9.0
+			report_stockout_to_chief()
+			_check_bph_milestones()
+			dialog.hide_bark()
+			await _frames(8)
 		"v24coffee":
 			_rich_save()
 			save.set_location("fabrica")
@@ -2841,6 +2923,7 @@ func _run_autotest() -> void:
 	await _test_v22()
 	await _test_v23()
 	await _test_v24()
+	await _test_v25()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -3299,7 +3382,7 @@ func _show_results_with_reaction(res: Dictionary) -> void:
 		dialog.big_reaction(String(r[0]), bool(r[2]), 2.4)
 	else:
 		dialog.bark(String(r[0]), 1.9)
-	get_tree().create_timer(1.1 if big else 0.9).timeout.connect(func() -> void:
+	get_tree().create_timer(0.35 if big else 0.25).timeout.connect(func() -> void:
 		if state != "results":
 			return
 		dialog.hide_reaction()
@@ -4169,7 +4252,7 @@ func report_stockout_to_chief() -> void:
 	if save.coins() >= fee:
 		save.add_coins(-fee)
 	dialog.bark("wh_order_truck")
-	wh.order_camion(manifest, 8.0)
+	wh.order_camion(manifest, 3.5)
 	_spawn_camion_side_job()
 	juice.banner("CAMION DISPATCHED!", "Do the side job for INSTANT arrival! (-$%d fee)" % fee, Color("7fe8ff"), 1.3)
 	sfx.play("chime")
@@ -4452,7 +4535,7 @@ func _v24_update(delta: float) -> void:
 
 	# 3. Chief Fernanda auto-reorder early (before stockouts happen!)
 	auto_reorder_t += delta
-	if auto_reorder_t >= 1.2:
+	if auto_reorder_t >= 0.4:
 		auto_reorder_t = 0.0
 		_check_chief_auto_reorder()
 
@@ -4460,7 +4543,7 @@ func _v24_update(delta: float) -> void:
 	var clerk_lv := save.worker("wh_clerk")
 	if clerk_lv > 0 and world != null and world.warehouse != null and world.warehouse.camion_state == "parked":
 		wh_clerk_t += delta
-		var iv := maxf(3.0, 9.0 - float(clerk_lv))
+		var iv := maxf(1.5, 4.5 - 0.5 * float(clerk_lv))
 		if wh_clerk_t >= iv:
 			wh_clerk_t = 0.0
 			_clerk_sort_one_bale()
@@ -4505,7 +4588,7 @@ func _check_chief_auto_reorder() -> void:
 	var fee := Econ.truck_fee(level, true)
 	if save.coins() >= fee:
 		save.add_coins(-fee)
-	wh.order_camion(manifest, 8.0)
+	wh.order_camion(manifest, 3.5)
 	_spawn_camion_side_job()
 	toast("Chief Fernanda auto-ordered %d bales! Do the side job for instant truck!" % manifest.size(), 3.0)
 
@@ -4804,7 +4887,7 @@ func take_coffee_break(free_ad := false, mult_dur := 1.0) -> bool:
 		hud.coffee_raise_btn.text = "CLAIM PROMOTION!" if promo_ready else "ASK FOR RAISE (+5%)"
 		hud.coffee_raise_btn.visible = true
 		hud.coffee_card.visible = true
-		coffee_break_t = 3.2
+		coffee_break_t = 1.8
 	return true
 
 func close_coffee_break() -> void:
@@ -4824,7 +4907,7 @@ func on_coffee_ask_raise() -> Dictionary:
 		juice.banner("PROMOTED TO %s!" % rname.to_upper(), "+5 Gems & permanent wage boost!", Color("ffd21a"), 1.6)
 		juice.confetti(Vector2(640, 220), 90)
 		sfx.play("levelup")
-		coffee_break_t = 2.8
+		coffee_break_t = 1.6
 		return {"promoted": true, "rank": rname}
 	var res := Econ.evaluate_raise(save.d, safety)
 	save.d["last_raise_shift"] = int(save.d.get("shifts_played", 0))
@@ -4839,8 +4922,171 @@ func on_coffee_ask_raise() -> Dictionary:
 		sfx.play("fail", 1.1, -6.0)
 	hud.coffee_gossip_lbl.text = "%s: \"%s\"" % [String(res["who"]), String(res["line"])]
 	hud.coffee_raise_btn.visible = false
-	coffee_break_t = 2.8
+	coffee_break_t = 1.6
 	return res
 
 func on_coffee_ad_double() -> void:
 	meta._rewarded("coffee_2x")
+
+
+# ================================================================ v2.5: High-Dopamine Core Mill Work & Instant Skip
+func gem_rush_camion() -> bool:
+	if world == null or world.warehouse == null or world.warehouse.camion_state != "ordered":
+		return false
+	if save.gems() < 1:
+		toast("Need 1 Gem (or use AD Rush / Side Job!)", 2.0)
+		return false
+	save.add_gems(-1)
+	save.save_game()
+	world.warehouse.rush_camion()
+	toast("1 GEM: Camion arriving immediately!", 2.0)
+	sfx.play("unlock", 1.2)
+	return true
+
+func _on_perfect_snip(c: int) -> void:
+	var pay := (6 + level) * clampi(c, 2, 10)
+	_gain(pay, forklift.global_position + Vector3(0, 2.0, 0), "PERFECT SNIP x%d! +$%d" % [c, int(pay * coin_mult())])
+	add_fever(8.0)
+	add_shake(0.14)
+
+func _on_contaminant_removed(kind: String, is_gem: bool) -> void:
+	save.d["contaminants_cleaned"] = int(save.d.get("contaminants_cleaned", 0)) + 1
+	if is_gem:
+		save.add_gems(1)
+		juice.world_pop("RARE GEM FOUND! +1 GEM", forklift.global_position + Vector3(0, 2.3, 0), Color("38bdf8"), 40)
+	else:
+		var pay := 16 + level * 2
+		_gain(pay, forklift.global_position + Vector3(0, 2.0, 0), "CLEANED %s! +$%d" % [kind.to_upper(), int(pay * coin_mult())])
+	add_fever(6.0)
+
+func _check_clean_drop(b: Bale, slot_p: Vector3) -> void:
+	var d := Vector2(b.global_position.x - slot_p.x, b.global_position.z - slot_p.z).length()
+	clean_drop_last = d < 0.55
+	if clean_drop_last:
+		_award_clean_drop(slot_p, "CLEAN DROP!")
+
+func _award_clean_drop(pos: Vector3, label: String) -> void:
+	save.d["clean_drops"] = int(save.d.get("clean_drops", 0)) + 1
+	var pay := 18 + level * 2
+	_gain(pay, pos + Vector3(0, 1.6, 0), "%s +$%d" % [label, int(pay * coin_mult())])
+	add_fever(10.0)
+	add_shake(0.15)
+	sfx.play("place", 1.28)
+
+func grade_for_bale(perfect_snips: int, clean_cut: bool, clean_drop: bool, contams: int) -> String:
+	var pts := perfect_snips * 2 + (2 if clean_cut else 0) + (2 if clean_drop else 0) + contams
+	if pts >= 5:
+		return "A+"
+	if pts >= 3:
+		return "A"
+	if pts >= 1:
+		return "B"
+	return "C"
+
+func _grade_bale(b: Bale) -> void:
+	var gr := grade_for_bale(hud.cut.last_perfect_snips, hud.cut.last_clean_cut, clean_drop_last, hud.cut.last_contaminants)
+	last_bale_grade = gr
+	grade_pop_txt = gr
+	grade_pop_t = 1.4
+	match gr:
+		"A+":
+			save.d["grade_aplus"] = int(save.d.get("grade_aplus", 0)) + 1
+			_gain(35 + level * 3, b.global_position + Vector3(0, 2.0, 0), "GRADE A+!")
+			dialog.bark("chief_good", 1.6, "Grade A+ bale! Cleanest cotton on the floor, kid!")
+		"A":
+			_gain(20 + level * 2, b.global_position + Vector3(0, 1.8, 0), "GRADE A!")
+			dialog.bark("chief_good", 1.4, "Grade A bale — sharp work, operator!")
+		"B":
+			_gain(10 + level, b.global_position + Vector3(0, 1.7, 0), "GRADE B")
+
+func bph_target() -> float:
+	return 36.0 + float(mini(level, 40)) * 0.8
+
+func current_bph() -> float:
+	var mins := maxf(run_time / 60.0, 0.25)
+	return float(bales_placed) / mins * 60.0
+
+func _check_bph_milestones() -> void:
+	var bph := current_bph()
+	var tgt := bph_target()
+	if not bph_hit_100 and bph >= tgt:
+		bph_hit_100 = true
+		_gain(80 + level * 5, forklift.global_position + Vector3(0, 2.4, 0), "100% BPH TARGET!")
+		juice.banner("100% BPH TARGET!", "%d bales/hr — shift pace nailed!" % int(round(bph)), Color("4cd964"), 1.2)
+		sfx.play("levelup")
+	if not bph_hit_120 and bph >= tgt * 1.2:
+		bph_hit_120 = true
+		_gain(150 + level * 8, forklift.global_position + Vector3(0, 2.6, 0), "120% OVERDRIVE!")
+		juice.banner("120% BPH OVERDRIVE!", "%d bales/hr — record mill output!" % int(round(bph)), Color("ffd21a"), 1.3)
+		add_fever(25.0)
+		juice.confetti(Vector2(640, 220), 70)
+		sfx.play("cash")
+	var best_bph := float(save.d.get("best_bph", 0.0))
+	if bales_placed >= 3 and bph > best_bph:
+		save.d["best_bph"] = snappedf(bph, 0.1)
+		if not bph_pb_popped and best_bph > 0.0:
+			bph_pb_popped = true
+			juice.pop("NEW PERSONAL BEST! %d BPH!" % int(round(bph)), Vector2(640, 200), Color("ffd21a"), 44)
+
+func _v25_update(delta: float) -> void:
+	if grade_pop_t > 0.0:
+		grade_pop_t = maxf(0.0, grade_pop_t - delta)
+	# Perfect Feed: green fill zone glow streak
+	if opener != null and opener.running and not opener.jammed:
+		var band: Array = cfg.get("band", [400.0, 1000.0])
+		if opener.flow >= float(band[0]) and opener.flow <= float(band[1]):
+			feed_streak_t += delta
+			feed_tick_t += delta
+			if feed_tick_t >= 3.0:
+				feed_tick_t = 0.0
+				var mult := 2.0 if feed_streak_t >= 8.0 else 1.5
+				_gain(14.0 * mult, opener.slot_pos(0) + Vector3(0, 2.0, 0), "PERFECT FEED x%.1f!" % mult)
+				add_fever(5.0)
+		else:
+			feed_streak_t = maxf(0.0, feed_streak_t - delta * 2.0)
+			feed_tick_t = 0.0
+
+func _test_v25() -> void:
+	print("[v2.5 zero-wait speeds + 7 high-dopamine core work systems]")
+	# 1. Wait cuts verified
+	_ok(Forklift.MAX_SPEED >= 6.0 and Forklift.LIFT_SPEED >= 1.8, "forklift drive & lift sped up")
+	_ok(Opener.RATE >= 1000.0, "opener pluck rate sped up")
+	_ok(Dialogue.CPS >= 120.0, "dialogue typewriter sped up")
+	# 2. 1-Gem instant camion skip
+	save.d["gems"] = 5
+	_start_level_real(11)
+	await _frames(4)
+	report_stockout_to_chief()
+	_ok(world.warehouse.camion_timer <= 3.6, "camion fallback wait cut to 3.5s")
+	_ok(gem_rush_camion() and save.gems() == 4 and world.warehouse.camion_state == "arriving", "1-Gem instant camion skip works")
+	# 3. Perfect Snip combo (x2..x10), Cotton Poof & Contamination Hunt
+	var tb: Bale = opener.slot_bales[0]
+	hud.cut.open_for(tb, 1, false)
+	hud.cut.snip_combo = 0
+	var sc0 := shift_coins
+	hud.cut._cut_strap(0, 160.0, true)
+	hud.cut._cut_strap(1, 160.0, true)
+	_ok(hud.cut.snip_combo >= 2 and shift_coins > sc0, "Perfect Snip builds x2..x10 combo & multiplies coins")
+	hud.cut._finish_cut()
+	_ok(hud.cut._puffs.size() >= 20 and hud.cut._coin_pops.size() >= 8, "Cotton Poof spawns fluff explosion + coin pops")
+	_ok(hud.cut.phase == "contaminants" and hud.cut._contams.size() >= 2, "Contamination Hunt spawns mill debris")
+	var cc0 := int(save.d.get("contaminants_cleaned", 0))
+	_ok(hud.cut.tap_contaminant(0) and int(save.d.get("contaminants_cleaned", 0)) == cc0 + 1, "tapping contaminant removes debris & rewards player")
+	hud.cut._close_after_contams()
+	# 4. Clean Drop & Bale Grading (A+, A, B, C)
+	var cd0 := int(save.d.get("clean_drops", 0))
+	_award_clean_drop(opener.slot_pos(0), "CLEAN DROP!")
+	_ok(int(save.d.get("clean_drops", 0)) == cd0 + 1, "Clean Drop bonus tracked & rewarded")
+	_ok(grade_for_bale(2, true, true, 1) == "A+" and grade_for_bale(1, true, false, 0) == "A" and grade_for_bale(0, false, false, 1) == "B" and grade_for_bale(0, false, false, 0) == "C", "Bale Grading A+/A/B/C formula works")
+	# 5. Perfect Feed streak & Live BPH Target (100%, 120%, Personal Best)
+	opener.running = true
+	opener.jammed = false
+	opener.flow = 700.0
+	feed_streak_t = 0.0
+	_v25_update(2.5)
+	_ok(feed_streak_t >= 2.4, "Perfect Feed builds green-zone streak")
+	save.d["best_bph"] = 30.0
+	bales_placed = 15
+	run_time = 20.0
+	_check_bph_milestones()
+	_ok(bph_hit_100 and bph_hit_120 and bph_pb_popped and float(save.d["best_bph"]) > 30.0, "BPH target triggers 100%, 120% & Personal Best")

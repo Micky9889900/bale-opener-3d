@@ -5,6 +5,8 @@ extends Control
 signal done(bale: Bale)
 signal closed
 signal request_auto_cut
+signal perfect_snip(combo: int)
+signal contaminant_removed(kind: String, is_gem: bool)
 
 var bale: Bale
 var sfx: Sfx
@@ -15,6 +17,20 @@ var phase := "straps"
 var scissor_lvl := 0
 var rush_mode := false
 var last_clean_cut := false
+var last_perfect_snips := 0
+var last_contaminants := 0
+var snip_combo := 0
+var _snip_combo_t := 0.0
+var _ring_t := 0.0
+var _slowmo_t := 0.0
+var _poof_t := 0.0
+var _contam_t := 0.0
+var _contams: Array = []   # [{pos, kind, label, col, gem, hit}]
+var _coin_pops: Array = [] # [{p, v, life}]
+var _pop_txt := ""
+var _pop_t := 0.0
+var _pop_col := Color("ffd21a")
+var headless_mode := false
 var _open_t := 0.0
 var _misses := 0
 var _idx := -1
@@ -61,6 +77,15 @@ func open_for(b: Bale, upg_lvl := 0, in_rush := false) -> void:
 	_chomp = 0.0
 	_sparks.clear()
 	_puffs.clear()
+	_coin_pops.clear()
+	_contams.clear()
+	last_perfect_snips = 0
+	last_contaminants = 0
+	_poof_t = 0.0
+	_contam_t = 0.0
+	_pop_txt = ""
+	_pop_t = 0.0
+	headless_mode = DisplayServer.get_name() == "headless"
 	_scissor_pos = Vector2(size.x * 0.22, size.y * 0.52)
 	visible = true
 
@@ -79,7 +104,28 @@ func _strap_x(i: int) -> float:
 
 func _process(delta: float) -> void:
 	_t += delta
+	_ring_t += delta * 2.4
 	_chomp = maxf(0.0, _chomp - delta * 6.0)
+	if _snip_combo_t > 0.0:
+		_snip_combo_t -= delta
+		if _snip_combo_t <= 0.0:
+			snip_combo = 0
+	if _pop_t > 0.0:
+		_pop_t = maxf(0.0, _pop_t - delta)
+	if _slowmo_t > 0.0:
+		_slowmo_t -= delta / maxf(Engine.time_scale, 0.1)
+		if _slowmo_t <= 0.0:
+			Engine.time_scale = 1.0
+	for cp_ in _coin_pops.duplicate():
+		cp_["p"] = (cp_["p"] as Vector2) + (cp_["v"] as Vector2) * delta
+		cp_["v"] = (cp_["v"] as Vector2) + Vector2(0, 420) * delta
+		cp_["life"] = float(cp_["life"]) - delta
+		if float(cp_["life"]) <= 0.0:
+			_coin_pops.erase(cp_)
+	if phase == "contaminants":
+		_contam_t -= delta
+		if _contam_t <= 0.0:
+			_close_after_contams()
 	for i in recoil.size():
 		if cut[i]:
 			recoil[i] = minf(1.0, recoil[i] + delta * 5.2)
@@ -176,23 +222,54 @@ func _spawn_cut_sparks(at: Vector2, heavy: bool) -> void:
 			"col": Color("ffd84a") if (heavy or rush_mode or k % 2 == 0) else Color("d8e6ff"),
 		})
 
-func _cut_strap(i: int, hit_y: float) -> void:
+func ring_radius_norm(i: int) -> float:
+	# Oscillates 0..1 per band; sweet spot is 0.34..0.66
+	return 0.5 + 0.5 * sin(_ring_t + float(i) * 1.1)
+
+func is_perfect_window(i: int) -> bool:
+	var rn := ring_radius_norm(i)
+	return rn >= 0.32 and rn <= 0.68
+
+func _cut_strap(i: int, hit_y: float, force_perfect := false) -> void:
 	if i < 0 or i >= strap_n or cut[i]:
 		return
+	var perf := force_perfect or rush_mode or is_perfect_window(i)
 	cut[i] = true
 	recoil[i] = 0.01
 	_chomp = 1.0
 	var rem := _remaining_count()
 	var is_last := rem == 0
-	_spawn_cut_sparks(Vector2(_strap_x(i), hit_y), is_last)
+	if perf:
+		last_perfect_snips += 1
+		snip_combo = clampi(snip_combo + 1, 2, 10)
+		_snip_combo_t = 3.2
+		_pop_txt = "PERFECT SNIP! x%d" % snip_combo
+		_pop_col = Color("ffd21a")
+		_pop_t = 0.9
+		perfect_snip.emit(snip_combo)
+		if not headless_mode:
+			Engine.time_scale = 0.55
+			_slowmo_t = 0.075
+	else:
+		snip_combo = clampi(snip_combo + 1, 1, 10)
+		_snip_combo_t = 2.6
+	_spawn_cut_sparks(Vector2(_strap_x(i), hit_y), is_last or perf)
 	if sfx:
 		if is_last:
-			sfx.play("steel_snap_heavy", randf_range(0.95, 1.05), 1.0)
-			sfx.play("bale_poof", randf_range(0.95, 1.06), 0.5)
+			sfx.play("steel_snap_heavy", randf_range(0.95, 1.05), 3.0 if perf else 1.0)
+			sfx.play("bale_poof", randf_range(0.95, 1.06), 1.5)
 		else:
-			sfx.play("steel_snip", randf_range(0.88, 1.14), 0.0)
+			sfx.play("steel_snip", randf_range(0.92, 1.18) + float(snip_combo) * 0.02, 2.5 if perf else 0.0)
 
 func _try_tap_cut(lp: Vector2) -> void:
+	if phase == "contaminants":
+		for i in _contams.size():
+			var d: Dictionary = _contams[i]
+			if not bool(d["hit"]) and (lp - (d["pos"] as Vector2)).length() < 34.0:
+				tap_contaminant(i)
+				return
+		_close_after_contams()
+		return
 	if phase != "straps":
 		return
 	var r := _bale_rect().grow(18)
@@ -256,11 +333,87 @@ func swipe(a: Vector2, b: Vector2) -> void:
 	if _remaining_count() == 0:
 		_finish_cut()
 
+func _spawn_cotton_poof() -> void:
+	var r := _bale_rect()
+	var c := r.get_center()
+	for k in 24:
+		var ang := randf_range(0.0, TAU)
+		var spd := randf_range(40.0, 175.0)
+		_puffs.append({
+			"p": c + Vector2(randf_range(-50, 50), randf_range(-30, 30)),
+			"v": Vector2(cos(ang), sin(ang)) * spd,
+			"r": randf_range(12.0, 24.0),
+			"life": randf_range(0.55, 1.05),
+		})
+	for k in 10:
+		var ang := randf_range(-PI * 0.85, -PI * 0.15)
+		_coin_pops.append({
+			"p": c + Vector2(randf_range(-30, 30), 0),
+			"v": Vector2(cos(ang) * randf_range(80, 180), sin(ang) * randf_range(180, 300)),
+			"life": randf_range(0.55, 0.9),
+		})
+
+func _spawn_contaminants() -> void:
+	_contams.clear()
+	var r := _bale_rect()
+	var types := [
+		{"kind": "plastic", "label": "PLASTIC", "col": Color("2563eb"), "gem": false},
+		{"kind": "string", "label": "STRING", "col": Color("dc2626"), "gem": false},
+		{"kind": "metal", "label": "METAL", "col": Color("94a3b8"), "gem": false},
+	]
+	var cnt := 2
+	for i in cnt:
+		var d: Dictionary = types[randi() % types.size()].duplicate()
+		if i == 1 and randf() < 0.18:
+			d = {"kind": "gem", "label": "RARE GEM!", "col": Color("38bdf8"), "gem": true}
+		d["pos"] = Vector2(
+			r.position.x + r.size.x * (0.28 + float(i) * 0.44 + randf_range(-0.08, 0.08)),
+			r.position.y + r.size.y * randf_range(0.32, 0.72)
+		)
+		d["hit"] = false
+		_contams.append(d)
+
+func tap_contaminant(idx: int) -> bool:
+	if idx < 0 or idx >= _contams.size():
+		return false
+	var d: Dictionary = _contams[idx]
+	if bool(d["hit"]):
+		return false
+	d["hit"] = true
+	last_contaminants += 1
+	var is_g := bool(d["gem"])
+	_spawn_cut_sparks(d["pos"], true)
+	_pop_txt = "RARE GEM +1!" if is_g else ("REMOVED " + String(d["label"]) + "!")
+	_pop_col = Color("38bdf8") if is_g else Color("8dffb0")
+	_pop_t = 0.85
+	if sfx:
+		sfx.play("golden_gem" if is_g else "pick", 1.15)
+	contaminant_removed.emit(String(d["kind"]), is_g)
+	var all_hit := true
+	for c2 in _contams:
+		if not bool(c2["hit"]):
+			all_hit = false
+	if all_hit:
+		_contam_t = minf(_contam_t, 0.25)
+	return true
+
 func _finish_cut() -> void:
 	last_clean_cut = (_open_t <= 2.8 and _misses == 0)
+	_spawn_cotton_poof()
+	if rush_mode:
+		phase = "done"
+		visible = false
+		done.emit(bale)
+		return
+	_spawn_contaminants()
+	phase = "contaminants"
+	_contam_t = 1.9
+	done.emit(bale)
+
+func _close_after_contams() -> void:
+	Engine.time_scale = 1.0
 	phase = "done"
 	visible = false
-	done.emit(bale)
 
 func auto_complete() -> void:
 	cut_all_for_test()
@@ -317,6 +470,12 @@ func _draw() -> void:
 		var steel_hi := Color("e6eef7")
 		if not cut[i]:
 			draw_rect(Rect2(xs - 7, r.position.y - 8, 14, r.size.y + 16), steel_dark)
+			# Perfect Snip timing ring
+			var rn := ring_radius_norm(i)
+			var ring_c := Vector2(xs, r.get_center().y)
+			var in_perf := is_perfect_window(i)
+			draw_arc(ring_c, 18.0, 0, TAU, 24, Color("ffd21a") if in_perf else Color(1, 1, 1, 0.45), 3.0 if in_perf else 1.8, true)
+			draw_arc(ring_c, 10.0 + rn * 22.0, 0, TAU, 24, Color("8dffb0") if in_perf else Color("7fe8ff"), 2.5, true)
 			draw_rect(Rect2(xs - 5, r.position.y - 8, 10, r.size.y + 16), steel_mid)
 			draw_rect(Rect2(xs - 3, r.position.y - 8, 3, r.size.y + 16), steel_hi)
 			# Tension crimp seal in the middle
@@ -370,6 +529,33 @@ func _draw() -> void:
 	asb.set_corner_radius_all(10)
 	draw_style_box(asb, ar)
 	draw_string(f, Vector2(ar.position.x, ar.position.y + 24), "▶ AD: AUTO-CUT 60s", HORIZONTAL_ALIGNMENT_CENTER, ar.size.x, 16, Color.WHITE)
+
+	# Cotton poof clouds
+	for pf in _puffs:
+		var al := clampf(float(pf["life"]) / 0.8, 0.0, 0.9)
+		draw_circle(pf["p"], float(pf["r"]), Color(1.0, 0.99, 0.96, al))
+	# Popping gold coins
+	for cp_ in _coin_pops:
+		draw_circle(cp_["p"], 9.0, Color("ffd21a"))
+		draw_arc(cp_["p"], 9.0, 0, TAU, 14, Color("b45309"), 2.0, true)
+	# Contamination Hunt badges (tap plastic / string / metal / rare gem!)
+	if phase == "contaminants":
+		draw_string_outline(f, Vector2(12, 66), "CONTAMINATION HUNT! TAP DEBRIS (OR TAP TO SKIP)", HORIZONTAL_ALIGNMENT_CENTER, size.x - 24, 15, 4, Color(0, 0, 0, 0.7))
+		draw_string(f, Vector2(12, 66), "CONTAMINATION HUNT! TAP DEBRIS (OR TAP TO SKIP)", HORIZONTAL_ALIGNMENT_CENTER, size.x - 24, 15, Color("8dffb0"))
+		for d in _contams:
+			if bool(d["hit"]):
+				continue
+			var p: Vector2 = d["pos"]
+			var col: Color = d["col"]
+			var pulse := 1.0 + 0.12 * sin(_t * 14.0)
+			draw_circle(p, 22.0 * pulse, col)
+			draw_arc(p, 24.0 * pulse, 0, TAU, 20, Color("ffd21a") if bool(d["gem"]) else Color.WHITE, 2.5, true)
+			draw_string_outline(f, p + Vector2(-44, 34), String(d["label"]), HORIZONTAL_ALIGNMENT_CENTER, 88, 13, 4, Color(0, 0, 0, 0.85))
+			draw_string(f, p + Vector2(-44, 34), String(d["label"]), HORIZONTAL_ALIGNMENT_CENTER, 88, 13, Color("ffd21a") if bool(d["gem"]) else Color.WHITE)
+	# Snip combo / pop text
+	if _pop_t > 0.0 and _pop_txt != "":
+		draw_string_outline(f, Vector2(12, r.end.y - 16), _pop_txt, HORIZONTAL_ALIGNMENT_CENTER, size.x - 24, 24, 6, Color(0, 0, 0, 0.8))
+		draw_string(f, Vector2(12, r.end.y - 16), _pop_txt, HORIZONTAL_ALIGNMENT_CENTER, size.x - 24, 24, _pop_col)
 
 func _draw_tesoura(pos: Vector2, ang: float, chomp: float) -> void:
 	draw_set_transform(pos, ang, Vector2.ONE)

@@ -7,7 +7,7 @@ const LOGO_TOP := "YARNTOWN"
 const LOGO_SUB := "TEXTILE TYCOON"
 const LAUNCHER_LABEL := "Yarntown"   # also set package/name in export_presets.cfg + application/config/name
 const STUDIO := "FrostCore Games"
-const VERSION := "2.4"
+const VERSION := "2.5"
 
 # --- AdMob (Google TEST IDs). Replace with Hamza's real IDs before Play release. ---
 # The App ID lives in project.godot: admob/general/android/app_id

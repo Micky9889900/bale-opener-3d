@@ -901,7 +901,7 @@ func do_spin(free: bool) -> void:
 	while target < wheel.angle + TAU * 5.0:
 		target += TAU
 	var tw := wheel.create_tween()
-	tw.tween_method(wheel.set_angle, wheel.angle, target, 3.6).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_method(wheel.set_angle, wheel.angle, target, 1.4).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(func() -> void:
 		spinning = false
 		var r: Dictionary = Econ.SPIN[idx]
@@ -1311,7 +1311,7 @@ func show_results(r: Dictionary) -> void:
 	var tw3 := lbl.create_tween()
 	tw3.tween_method(func(x: float) -> void:
 		if is_instance_valid(lbl) and not res_doubled:
-			lbl.text = "+" + UI.fmt(x), 0.0, float(coins), 1.1).set_delay(0.3)
+			lbl.text = "+" + UI.fmt(x), 0.0, float(coins), 0.45).set_delay(0.05)
 	if r.get("gems", 0) > 0:
 		UI.label(v, "+%d gems" % int(r["gems"]), 28, Color("9fe0ff"))
 	var row := HBoxContainer.new()
