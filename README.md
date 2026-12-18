@@ -8,6 +8,15 @@ Made with Godot 4.8 by FrostCore Games. (v1 was "Bale Opener 3D".)
 ![Level map](docs/v2-map.png)
 ![Mill](docs/v2-mill.png)
 
+## What's New in v2.3 — Raw Material Warehouse, Yarn Orders & Steel-Band Tesoura
+
+- **Separate Drive-In Raw Material Warehouse:** Connected west of the factory yard through an animated drive-in roller door with automatic camera & interior lighting transitions.
+- **6 Colour-Coded Multi-Level Racks (A–F):** Cotton (Ring), Polyester, Viscose, Recycled, Lyocell, and Core-Spun Elastane — with lot numbers, live stock counters, and bottom/upper shelves requiring forklift lift height.
+- **Realistic Textile Mill Order Board & Unlock Progression:** Replaces fantasy Silk/Cashmere with real spinning-mill orders (Cotton Ring → Polyester & PC 65/35 → Rotor Denim → Viscose → Compact → Recycled Air-Jet → Lyocell → Core-Spun Elastane), realistic VIP buyers (*Paris Viscose Jersey*, *Milan Denim Rotor*, *Tokyo Recycled Air-jet*), daily fibre market prices, HUD Pick List, Blend laydown pattern with **Perfect Mix! +50%**, and wrong-material rejection.
+- **Out-of-Stock → Report to Chief → Camion Unload & Put-Away:** Empty racks pulse red; tap **REPORT TO CHIEF!** for voiced Chief Fernanda dispatch, wait 12s (or watch **AD: RUSH CAMION**), then unload the supplier camion at the dock and sort each bale onto its matching rack.
+- **Manual Giant Scissors ("Tesoura") & Steel Wire Bands:** Bales are bound with metallic grey steel bands (2–4 per bale). Swipe or tap across each band with the giant industrial Tesoura for sparks, recoil whip-back, pitch-varied metallic scissor snips, springy steel twangs, a heavy final snap, and a soft compressed-fibre poof. Includes **Clean Cut** bonus, **Heavy Tesoura** upgrade (Lv 3 cuts 2 bands per swipe), **Mill Rush** 1-tap cut, and **AD: Auto-Cut 60s**.
+- **Rui Sabotage & Tutorials:** Swapped Rack Labels sabotage event (counterable by honking) plus short warehouse & first-stockout onboarding.
+
 ## New in v2.2
 - **New 3D look:** the cast (you, Chief Fernanda, Rui, Sr. Armando, Bia) is redone as rounded cartoon figures with faces and signature items: your red cap, Fernanda's hard hat and clipboard, Rui's beanie, Armando's suit and mustache, Bia's visor and gloves. They have idle, walk and emote animations (laugh, wave, angry, cheer, think).
 - **Factory details:** warm industrial pendant lamps, floating cotton dust, and spinning fabric rolls.

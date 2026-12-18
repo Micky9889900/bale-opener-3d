@@ -272,6 +272,15 @@ var vip_x2_btn: Button
 var sd_panel: Panel
 var sd_lbl: Label
 var sd_bar: DualBar
+# v2.3 warehouse & order board HUD
+var order_panel: Panel
+var order_title: Label
+var order_pick: Label
+var order_pay: Label
+var order_btn: Button
+var wh_badge: Label
+var b_report_chief: Button
+var b_rush_truck: Button
 
 func _build_v22() -> void:
 	rush_glow = RushGlow.new()
@@ -283,7 +292,7 @@ func _build_v22() -> void:
 	rush_meter.font = font
 	rush_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	play_ui.add_child(rush_meter)
-	_place(rush_meter, Control.PRESET_TOP_LEFT, Vector2(14, 250), Vector2(64, 196))
+	_place(rush_meter, Control.PRESET_TOP_LEFT, Vector2(14, 272), Vector2(64, 178))
 	b_horn = _tb(play_ui, "HORN", "horn", Color("e0892a"), Control.PRESET_BOTTOM_LEFT, Vector2(436, -110), Vector2(104, 84))
 	b_horn.font_size = 18
 	b_horn.pressed.connect(func() -> void: game.honk())
@@ -326,6 +335,34 @@ func _build_v22() -> void:
 	sd_bar.position = Vector2(14, 26)
 	sd_bar.size = Vector2(432, 26)
 	sd_panel.visible = false
+	# v2.3 compact Order Pick List panel
+	order_panel = Panel.new()
+	order_panel.add_theme_stylebox_override("panel", _style(Color("16325c"), 14, 3))
+	play_ui.add_child(order_panel)
+	_place(order_panel, Control.PRESET_TOP_LEFT, Vector2(14, 162), Vector2(316, 102))
+	order_title = _label(order_panel, "ORDER", 18, Color("ffd21a"), HORIZONTAL_ALIGNMENT_LEFT)
+	order_title.position = Vector2(10, 6)
+	order_title.size = Vector2(215, 26)
+	order_btn = _button(order_panel, "BOARD", Color("2f6fd6"), func() -> void: game.meta.open_order_board(), 15, Vector2(80, 32))
+	order_btn.position = Vector2(226, 6)
+	order_btn.size = Vector2(80, 32)
+	order_pick = _label(order_panel, "[ ] C  [ ] C  [ ] C", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+	order_pick.position = Vector2(10, 38)
+	order_pick.size = Vector2(296, 28)
+	order_pay = _label(order_panel, "Payout: $250", 16, Color("8dffb0"), HORIZONTAL_ALIGNMENT_LEFT)
+	order_pay.position = Vector2(10, 70)
+	order_pay.size = Vector2(296, 24)
+	order_panel.visible = false
+	# Warehouse location / camion indicator
+	wh_badge = _label(play_ui, "", 20, Color("7fe8ff"), HORIZONTAL_ALIGNMENT_LEFT)
+	_place(wh_badge, Control.PRESET_TOP_LEFT, Vector2(234, 86), Vector2(240, 32))
+	# Out-of-stock Report to Chief & Rush Camion buttons
+	b_report_chief = _button(play_ui, "REPORT TO CHIEF!", Color("d83a2e"), func() -> void: game.report_stockout_to_chief(), 19, Vector2(230, 68))
+	_place(b_report_chief, Control.PRESET_BOTTOM_LEFT, Vector2(548, -102), Vector2(230, 68))
+	b_report_chief.visible = false
+	b_rush_truck = _button(play_ui, "AD: RUSH CAMION", Color("8a5cff"), func() -> void: game.meta._rewarded("rush_camion"), 18, Vector2(236, 68))
+	_place(b_rush_truck, Control.PRESET_BOTTOM_LEFT, Vector2(548, -102), Vector2(236, 68))
+	b_rush_truck.visible = false
 
 func rush_fx(on: bool) -> void:
 	rush_glow.on = on
@@ -367,6 +404,38 @@ func _update_v22(_delta: float) -> void:
 		sd_bar.a = float(game.kg) / q
 		sd_bar.b = float(game.rival_kg) / q
 		sd_bar.queue_redraw()
+	# v2.3 warehouse & order HUD update
+	var ord: Dictionary = game.active_order()
+	order_panel.visible = not ord.is_empty() and game.state == "play"
+	if order_panel.visible:
+		order_title.text = String(ord["title"])
+		order_pick.text = game.order_pick_text()
+		var x2_s := " (x2 AD!)" if bool(ord.get("x2", false)) else ""
+		var mix_s := " · BLEND" if bool(ord.get("blend", false)) else ""
+		order_pay.text = "Pay: $%d%s%s" % [int(ord["payout"]) * (2 if bool(ord.get("x2", false)) else 1), x2_s, mix_s]
+	if game.world and game.world.warehouse:
+		var wh: Warehouse = game.world.warehouse
+		var inside := game.forklift != null and wh.is_inside(game.forklift.position)
+		if wh.camion_state == "parked":
+			wh_badge.text = "CAMION AT DOCK (%d bales)" % wh.camion_bales_left()
+			wh_badge.add_theme_color_override("font_color", Color("ffd21a"))
+		elif wh.camion_state == "ordered":
+			wh_badge.text = "CAMION IN %ds" % int(ceil(wh.camion_timer))
+			wh_badge.add_theme_color_override("font_color", Color("ff9ad8"))
+		elif inside:
+			wh_badge.text = "WAREHOUSE (RACKS A-F)"
+			wh_badge.add_theme_color_override("font_color", Color("7fe8ff"))
+		else:
+			wh_badge.text = ""
+		var empty_mat: String = game.missing_order_material()
+		b_report_chief.visible = empty_mat != "" and wh.camion_state == "away"
+		b_rush_truck.visible = wh.camion_state == "ordered"
+		if b_rush_truck.visible:
+			b_rush_truck.text = "CAMION %ds · AD RUSH" % int(ceil(wh.camion_timer))
+	else:
+		wh_badge.text = ""
+		b_report_chief.visible = false
+		b_rush_truck.visible = false
 
 func build(g: Node) -> void:
 	game = g
@@ -558,6 +627,7 @@ func _build_play() -> void:
 	_place(cut, Control.PRESET_BOTTOM_RIGHT, Vector2(-560, -580), Vector2(450, 340))
 	cut.visible = false
 	cut.done.connect(func(b: Bale) -> void: game.bale_unwrapped(b))
+	cut.request_auto_cut.connect(func() -> void: game.meta._rewarded("auto_cut"))
 
 func _overlay_bg(parent: Control, alpha := 0.45) -> ColorRect:
 	var bg := ColorRect.new()

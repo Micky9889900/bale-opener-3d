@@ -24,6 +24,12 @@ static func defaults() -> Dictionary:
 		"vip_done": 0,
 		"fabrics_seen": 0,
 		"daily_auto_day": 0,
+		"wh_stock": {"cotton": 4, "polyester": 4, "viscose": 4, "recycled": 4, "lyocell": 4, "elastane": 4},
+		"orders_done": 0,
+		"camions_unloaded": 0,
+		"perfect_mixes": 0,
+		"wh_tut_done": false,
+		"stockout_tut_done": false,
 		"ad_progress": {},      # skin id -> ads watched
 		"login_day": 0,         # how many calendar days claimed (0..7 cycle)
 		"login_last": -1,       # day number last claimed
@@ -79,6 +85,12 @@ func load_game(p := PATH) -> void:
 			d["skins"][k] = defs["skins"][k]
 		if not (d["equip"] as Dictionary).has(k):
 			d["equip"][k] = defs["equip"][k]
+	if not (d.get("wh_stock", null) is Dictionary):
+		d["wh_stock"] = defs["wh_stock"]
+	for m in Econ.MATERIALS:
+		var mid := String(m["id"])
+		if not (d["wh_stock"] as Dictionary).has(mid):
+			d["wh_stock"][mid] = 4
 	d["coins"] = int(d["coins"])
 	d["gems"] = int(d["gems"])
 	d["unlocked"] = int(d["unlocked"])

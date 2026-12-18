@@ -13,7 +13,11 @@ var below: Bale = null
 var above: Bale = null
 var slot := -1
 var in_truck := false
+var in_camion := false
+var rack_idx := -1
+var material_id := "cotton"
 var has_metal := false
+var mat_tag: Label3D
 
 var pivot: Node3D
 var core: MeshInstance3D
@@ -30,7 +34,8 @@ func _ready() -> void:
 	core = U.add_box(pivot, SIZE, Vector3(0, SIZE.y * 0.5, 0), U.cotton_mat(), 0.17)
 	wrap_mi = U.add_box(pivot, SIZE + Vector3(0.045, 0.045, 0.045), Vector3(0, SIZE.y * 0.5, 0), U.wrap_mat(), 0.18)
 	wrap_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var sm := U.mat(Color("2a62d6"), 0.45)
+	# v2.3: tensioned metallic steel wire/bands on real cotton/fibre bales
+	var sm := U.mat(Color("9aa3ad"), 0.24, 0.85)
 	for x in [-0.34, 0.0, 0.34]:
 		straps.append(U.add_box(pivot, Vector3(0.075, SIZE.y + 0.07, SIZE.z + 0.07), Vector3(x, SIZE.y * 0.5, 0), sm, 0.03))
 	straps.append(U.add_box(pivot, Vector3(SIZE.x + 0.07, 0.075, SIZE.z + 0.07), Vector3(0, SIZE.y * 0.52, 0), sm, 0.03))
@@ -42,6 +47,46 @@ func _ready() -> void:
 	cs.position = Vector3(0, SIZE.y * 0.5, 0)
 	body.add_child(cs)
 	add_child(body)
+
+func set_material(mat_id: String) -> void:
+	material_id = mat_id
+	var md := Econ.material_def(mat_id)
+	var bcol := Color(String(md["bale"]))
+	var scol := Color(String(md["strap"]))
+	var gloss := float(md.get("gloss", 0.85))
+	if core and is_instance_valid(core):
+		if mat_id == "cotton":
+			core.material_override = U.cotton_mat()
+		else:
+			core.material_override = U.tex_mat("mat_bale_" + mat_id, Color(1, 1, 1), U.noise_tex("mat_bale_" + mat_id, 0.09, bcol.darkened(0.08), bcol.lightened(0.08), 4), 1.6, gloss)
+	# Keep metallic steel bands shiny grey, with subtle material tint on the horizontal belly band
+	var steel_m := U.mat(Color("a2acb6"), 0.22, 0.88)
+	var tag_m := U.mat(scol, 0.35, 0.3)
+	for i in straps.size():
+		if is_instance_valid(straps[i]):
+			straps[i].material_override = tag_m if i == straps.size() - 1 else steel_m
+	if wrap_mi and is_instance_valid(wrap_mi):
+		wrap_mi.material_override = U.wrap_mat()
+	if mat_tag == null and pivot != null:
+		mat_tag = Label3D.new()
+		mat_tag.font_size = 56
+		mat_tag.outline_size = 14
+		mat_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		mat_tag.no_depth_test = true
+		mat_tag.position = Vector3(0, SIZE.y + 0.22, 0)
+		pivot.add_child(mat_tag)
+	if mat_tag != null:
+		mat_tag.text = String(md["code"])
+		mat_tag.modulate = Color(String(md["col"])).lightened(0.25)
+		mat_tag.visible = mat_id != "cotton" or rack_idx >= 0 or in_camion
+
+func strap_count() -> int:
+	match material_id:
+		"viscose":
+			return 2
+		"lyocell", "elastane":
+			return 4
+	return 3
 
 func top_y() -> float:
 	return base_y + SIZE.y * pivot.scale.y

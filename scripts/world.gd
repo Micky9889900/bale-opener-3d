@@ -5,7 +5,7 @@ const BED_H := 0.62
 var game: Node
 var bales: Array[Bale] = []
 var truck: Node3D
-var truck_home := Vector3(-10.7, 0.0, -1.0)
+var truck_home := Vector3(-10.7, 0.0, -2.0)
 var truck_state := "parked"
 var truck_timer := 0.0
 var truck_slots: Array[Vector3] = []
@@ -24,6 +24,7 @@ var truck_upg := 0
 var truck_cap := 6
 var fabric := 0                 # v2.2 fabric line index (Econ.FABRICS)
 var dust: Array[CPUParticles3D] = []
+var warehouse: Warehouse
 
 func build(sky: int, outfit: Dictionary = {}) -> void:
 	theme = sky
@@ -146,11 +147,11 @@ func _island() -> void:
 		grass = U.tex_mat("snow", Color(1, 1, 1), U.noise_tex("snow", 0.06, Color("dfe8f2"), Color("ffffff"), 3), 0.6, 1.0)
 	var dirt := U.tex_mat("dirt", Color(1, 1, 1), U.noise_tex("dirt", 0.08, Color("6b4428"), Color("9a6a43"), 3), 0.6, 1.0)
 	var rock := U.tex_mat("rock", Color(1, 1, 1), U.noise_tex("rock", 0.05, Color("5a4a3e"), Color("7f6b5a"), 4, true), 0.5, 1.0)
-	U.add_box(self, Vector3(44.4, 0.5, 17.4), Vector3(9, -0.25, 0), concrete, 0.12)
-	U.add_box(self, Vector3(47.6, 0.6, 20.6), Vector3(9, -0.33, 0), grass, 0.28)
-	U.add_box(self, Vector3(47.3, 2.3, 20.3), Vector3(9, -1.75, 0), dirt, 0.35)
-	U.add_box(self, Vector3(47.4, 0.12, 20.4), Vector3(9, -1.2, 0), U.mat(Color("7d5434"), 1.0), 0.06)
-	U.add_box(self, Vector3(44.0, 1.8, 17.0), Vector3(9, -3.6, 0), rock, 0.6)
+	U.add_box(self, Vector3(65.4, 0.5, 17.4), Vector3(-1.5, -0.25, 0), concrete, 0.12)
+	U.add_box(self, Vector3(68.6, 0.6, 20.6), Vector3(-1.5, -0.33, 0), grass, 0.28)
+	U.add_box(self, Vector3(68.3, 2.3, 20.3), Vector3(-1.5, -1.75, 0), dirt, 0.35)
+	U.add_box(self, Vector3(68.4, 0.12, 20.4), Vector3(-1.5, -1.2, 0), U.mat(Color("7d5434"), 1.0), 0.06)
+	U.add_box(self, Vector3(64.0, 1.8, 17.0), Vector3(-1.5, -3.6, 0), rock, 0.6)
 	U.add_box(self, Vector3(33.0, 1.5, 11.0), Vector3(9.5, -4.9, 0.3), rock, 0.6)
 	U.add_box(self, Vector3(15.0, 1.4, 5.0), Vector3(9.5, -6.0, 0.6), rock, 0.6)
 	# divider between bale yard and the spinning hall
@@ -606,7 +607,7 @@ func _clouds() -> void:
 	var cm := U.mat(Color(1, 1, 1), 1.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	for p in [Vector3(-22, 6, -18), Vector3(24, 8, -20), Vector3(-26, 2, 6), Vector3(42, 3, -2), Vector3(4, 10, -28), Vector3(-10, -6, 18), Vector3(16, -5, 16)]:
+	for p in [Vector3(-38, 6, -18), Vector3(24, 8, -20), Vector3(-44, 4, 10), Vector3(42, 3, -2), Vector3(4, 10, -28), Vector3(-10, -6, 18), Vector3(16, -5, 16)]:
 		var c := Node3D.new()
 		c.position = p
 		add_child(c)
@@ -615,10 +616,10 @@ func _clouds() -> void:
 		clouds.append(c)
 
 func _walls() -> void:
-	U.solid(self, Vector3(1.0, 3.0, 20.0), Vector3(-13.7, 1.5, 0))
+	U.solid(self, Vector3(1.0, 3.0, 20.0), Vector3(-34.0, 1.5, 0))
 	U.solid(self, Vector3(1.0, 3.0, 20.0), Vector3(31.7, 1.5, 0))
-	U.solid(self, Vector3(48.0, 3.0, 1.0), Vector3(9, 1.5, 9.2))
-	U.solid(self, Vector3(48.0, 3.0, 1.0), Vector3(9, 1.5, -9.2))
+	U.solid(self, Vector3(68.0, 3.0, 1.0), Vector3(-1.0, 1.5, 9.2))
+	U.solid(self, Vector3(68.0, 3.0, 1.0), Vector3(-1.0, 1.5, -9.2))
 	# invisible fence: the bale yard ends at the spinning hall line
 	U.solid(self, Vector3(0.6, 3.0, 17.0), Vector3(14.0, 1.5, 0))
 
@@ -664,8 +665,15 @@ func remove_bale(b: Bale) -> void:
 		b.above.below = null
 	b.queue_free()
 
+func build_warehouse(level: int, stock_dict: Dictionary) -> void:
+	warehouse = Warehouse.new()
+	add_child(warehouse)
+	warehouse.build(self, game, level, stock_dict)
+
 func update(delta: float, forklift: Node3D) -> void:
 	_t += delta
+	if warehouse != null and is_instance_valid(warehouse):
+		warehouse.update(delta, forklift)
 	if operator_arm:
 		operator_arm.rotation.x = sin(_t * 3.0) * 0.25
 	for i in clouds.size():

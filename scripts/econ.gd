@@ -15,12 +15,13 @@ const STATIONS := [
 const UPGRADES := [
 	{"id": "fork_speed", "name": "Forklift Speed", "desc": "+8% drive speed", "base": 120, "max": 15},
 	{"id": "lift_speed", "name": "Lift Speed", "desc": "+12% fork speed & +0.1 m height", "base": 100, "max": 10},
-	{"id": "carry2", "name": "Double Forks", "desc": "Carry a 2-bale stack at once", "base": 2500, "max": 1},
+	{"id": "carry2", "name": "Heavy Forks", "desc": "Carry 2 bales (Lv 2: 3 bales)", "base": 2500, "max": 2},
 	{"id": "tower_speed", "name": "Tower Power", "desc": "+10% take-off speed", "base": 150, "max": 15},
 	{"id": "slots", "name": "Extra Slot", "desc": "+1 bale slot on the line", "base": 900, "max": 2},
 	{"id": "truck", "name": "Bigger Truck", "desc": "+2 bales per truck load", "base": 400, "max": 3},
 	{"id": "quota_bonus", "name": "Quality Bonus", "desc": "+5% fibre counted", "base": 200, "max": 10},
 	{"id": "coin_bonus", "name": "Better Prices", "desc": "+10% coins per kg", "base": 180, "max": 12},
+	{"id": "scissors", "name": "Heavy Tesoura", "desc": "Sharper bale scissors (Lv 3: cuts 2 steel bands per swipe!)", "base": 350, "max": 3},
 ]
 
 const WORKERS := [
@@ -265,21 +266,107 @@ const RUSH_GAIN := {"bale": 0.09, "combo": 0.025, "fast": 0.05, "bust": 0.3, "fi
 
 # ---------------------------------------------------------------- v2.2: VIP rush orders
 const VIP_ORDERS := [
-	{"id": "paris", "name": "Paris Silk Express", "flag": "FR", "col": "ff6fb5", "share": 0.16, "t": 32.0, "cash": 1.0},
-	{"id": "milan", "name": "Milan Denim Rush", "flag": "IT", "col": "3f6fd8", "share": 0.18, "t": 34.0, "cash": 1.15},
-	{"id": "tokyo", "name": "Tokyo Cashmere Drop", "flag": "JP", "col": "e8c48a", "share": 0.2, "t": 36.0, "cash": 1.35},
+	{"id": "paris", "name": "Paris Viscose Jersey", "flag": "FR", "col": "f0b429", "share": 0.16, "t": 32.0, "cash": 1.0},
+	{"id": "milan", "name": "Milan Denim Rotor", "flag": "IT", "col": "3f6fd8", "share": 0.18, "t": 34.0, "cash": 1.15},
+	{"id": "tokyo", "name": "Tokyo Recycled Air-jet", "flag": "JP", "col": "38a169", "share": 0.2, "t": 36.0, "cash": 1.35},
 ]
 
 static func vip_reward(level: int, order: Dictionary) -> int:
 	return int((180.0 + level * 22.0) * float(order.get("cash", 1.0)))
 
-# ---------------------------------------------------------------- v2.2: fabric lines
-const FABRICS := [
-	{"id": "cotton", "name": "Cotton", "from": 1, "bale": "f4f1ea", "spool": "ffffff", "value": 1.0},
-	{"id": "denim", "name": "Denim", "from": 15, "bale": "5f86c8", "spool": "2f56a8", "value": 1.2},
-	{"id": "silk", "name": "Silk", "from": 30, "bale": "f6c6dc", "spool": "ff7ab8", "value": 1.45},
-	{"id": "cashmere", "name": "Cashmere", "from": 45, "bale": "e3c79a", "spool": "c89a5a", "value": 1.75},
+# ---------------------------------------------------------------- v2.3: real spinning-mill materials & yarn lines
+const MATERIALS := [
+	{"id": "cotton", "rack": "A", "name": "Cotton", "code": "C", "lot": "A-101", "from": 1, "bale": "f4f1ea", "strap": "2a62d6", "col": "4cd964", "base_price": 100, "gloss": 0.85},
+	{"id": "polyester", "rack": "B", "name": "Polyester", "code": "P", "lot": "B-204", "from": 6, "bale": "eef6ff", "strap": "1570ef", "col": "2f80ed", "base_price": 115, "gloss": 0.55},
+	{"id": "viscose", "rack": "C", "name": "Viscose", "code": "V", "lot": "C-309", "from": 16, "bale": "f7ebd0", "strap": "d49a2a", "col": "f0b429", "base_price": 135, "gloss": 0.32},
+	{"id": "recycled", "rack": "D", "name": "Recycled", "code": "R", "lot": "D-412", "from": 28, "bale": "a6b7a8", "strap": "2f7a57", "col": "38a169", "base_price": 125, "gloss": 0.9},
+	{"id": "lyocell", "rack": "E", "name": "Lyocell", "code": "L", "lot": "E-518", "from": 36, "bale": "d4eef4", "strap": "0099b8", "col": "00b5d8", "base_price": 160, "gloss": 0.38},
+	{"id": "elastane", "rack": "F", "name": "Elastane", "code": "E", "lot": "F-625", "from": 45, "bale": "efe0f8", "strap": "9333ea", "col": "9f7aea", "base_price": 195, "gloss": 0.45},
 ]
+
+# Realistic unlock progression replacing Silk/Cashmere:
+# Cotton (Ring) -> Polyester & PC Blends -> Rotor Denim -> Viscose -> Compact -> Air-Jet Recycled -> Lyocell -> Core-Spun Elastane
+const FABRICS := [
+	{"id": "cotton", "name": "Cotton Ring", "system": "Ring", "from": 1, "bale": "f4f1ea", "spool": "ffffff", "value": 1.0},
+	{"id": "pc_blend", "name": "Poly/Cotton PC", "system": "Ring/Blend", "from": 6, "bale": "eef6ff", "spool": "2f80ed", "value": 1.15},
+	{"id": "rotor_denim", "name": "Rotor Denim", "system": "Rotor", "from": 12, "bale": "5f86c8", "spool": "2f56a8", "value": 1.25},
+	{"id": "viscose", "name": "Viscose Jersey", "system": "Ring", "from": 16, "bale": "f7ebd0", "spool": "f0b429", "value": 1.35},
+	{"id": "compact", "name": "Compact Combed", "system": "Compact", "from": 22, "bale": "f5f2e8", "spool": "56ccf2", "value": 1.45},
+	{"id": "recycled", "name": "Recycled Air-Jet", "system": "Air-Jet", "from": 28, "bale": "a6b7a8", "spool": "38a169", "value": 1.55},
+	{"id": "lyocell", "name": "Lyocell Tencel", "system": "Air-Jet", "from": 36, "bale": "d4eef4", "spool": "00b5d8", "value": 1.65},
+	{"id": "elastane", "name": "Core-Spun Elastane", "system": "Core-Spun", "from": 45, "bale": "efe0f8", "spool": "9f7aea", "value": 1.85},
+]
+
+static func material_def(id: String) -> Dictionary:
+	for m in MATERIALS:
+		if String(m["id"]) == id:
+			return m
+	return MATERIALS[0]
+
+static func material_index(id: String) -> int:
+	for i in MATERIALS.size():
+		if String(MATERIALS[i]["id"]) == id:
+			return i
+	return 0
+
+static func unlocked_materials(level: int) -> Array[String]:
+	var out: Array[String] = []
+	for m in MATERIALS:
+		if level >= int(m["from"]):
+			out.append(String(m["id"]))
+	return out
+
+static func market_prices(day: int) -> Dictionary:
+	var out := {}
+	for i in MATERIALS.size():
+		var m: Dictionary = MATERIALS[i]
+		var seed_v := sin(float(day * 17 + i * 31) * 0.73)
+		var mult := snappedf(1.0 + seed_v * 0.2, 0.01)
+		out[String(m["id"])] = {
+			"mult": mult,
+			"price": int(round(float(m["base_price"]) * mult)),
+			"trend": 1 if seed_v > 0.04 else (-1 if seed_v < -0.04 else 0),
+		}
+	return out
+
+static func generate_orders(level: int, day: int) -> Array[Dictionary]:
+	var L := clampi(level, 1, 999)
+	var mkt := market_prices(day)
+	var pool: Array[Dictionary] = [
+		{"id": "cot_ring", "title": "Cotton · Ne 24 · Ring", "system": "Ring", "ne": "Ne 24", "recipe": ["cotton", "cotton", "cotton"], "blend": false, "base": 220, "time": 90.0},
+	]
+	if L >= 6:
+		pool.append({"id": "poly_ring", "title": "Polyester · Ne 30 · Ring", "system": "Ring", "ne": "Ne 30", "recipe": ["polyester", "polyester", "polyester"], "blend": false, "base": 280, "time": 85.0})
+		pool.append({"id": "pc_6535", "title": "PC 65/35 · Ne 30 · Air-Jet", "system": "Air-Jet", "ne": "Ne 30", "recipe": ["polyester", "cotton", "polyester", "cotton"], "blend": true, "base": 360, "time": 95.0})
+	if L >= 12:
+		pool.append({"id": "cot_denim", "title": "Cotton · Ne 20 · Rotor · Denim", "system": "Rotor", "ne": "Ne 20", "recipe": ["cotton", "cotton", "cotton", "cotton"], "blend": false, "base": 340, "time": 95.0})
+	if L >= 16:
+		pool.append({"id": "vis_jers", "title": "Viscose · Ne 30 · Jersey", "system": "Ring", "ne": "Ne 30", "recipe": ["viscose", "viscose", "viscose"], "blend": false, "base": 400, "time": 90.0})
+		pool.append({"id": "pv_5050", "title": "PV 50/50 · Ne 30 · Blend", "system": "Air-Jet", "ne": "Ne 30", "recipe": ["polyester", "viscose", "polyester", "viscose"], "blend": true, "base": 460, "time": 100.0})
+	if L >= 28:
+		pool.append({"id": "rec_air", "title": "Recycled 50/50 · Ne 24 · Air-Jet", "system": "Air-Jet", "ne": "Ne 24", "recipe": ["recycled", "cotton", "recycled", "cotton"], "blend": true, "base": 520, "time": 100.0})
+	if L >= 36:
+		pool.append({"id": "lyo_cmp", "title": "Lyocell · Ne 40 · Compact", "system": "Compact", "ne": "Ne 40", "recipe": ["lyocell", "lyocell", "lyocell", "lyocell"], "blend": false, "base": 620, "time": 105.0})
+	if L >= 45:
+		pool.append({"id": "ela_core", "title": "Core-Spun · Ne 30+40D · Elastane", "system": "Core-Spun", "ne": "Ne 30+40D", "recipe": ["cotton", "elastane", "cotton", "elastane"], "blend": true, "base": 760, "time": 110.0})
+	# Put the newest unlocked order first so progression feels immediate
+	pool.reverse()
+	var out: Array[Dictionary] = []
+	for i in mini(pool.size(), 4):
+		var o: Dictionary = pool[i].duplicate(true)
+		var rec: Array = o["recipe"]
+		var m_sum := 0.0
+		for mat_id in rec:
+			m_sum += float(mkt[String(mat_id)]["mult"])
+		var m_avg := m_sum / maxf(1.0, float(rec.size()))
+		o["payout"] = int(round((float(o["base"]) + L * 14.0) * m_avg))
+		o["market_mult"] = snappedf(m_avg, 0.01)
+		o["picked"] = 0
+		o["delivered"] = 0
+		o["slots_mats"] = []
+		o["x2"] = false
+		out.append(o)
+	return out
 
 static func fabric_index(level: int) -> int:
 	var idx := 0

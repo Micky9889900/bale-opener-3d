@@ -176,6 +176,11 @@ BARKS = {
  'bia_tip':     (H, "Psst! Rui is heading your way!"),
  'bia_block':   (H, "I stopped Rui's trick for you!"),
  'player_got':  (P, "Got you, Rui!"),
+ 'wh_order_truck': (C, "Out of stock? I'll call the supplier right now! Head to the warehouse dock."),
+ 'wh_truck_here':  (C, "The camion is at the dock! Unload the bales onto the right racks."),
+ 'wh_wrong_mat':   (B, "Wrong fibre on my line?! Check the order board!"),
+ 'wh_perfect_mix': (C, "Perfect blend laydown! That is how a real mill runs."),
+ 'wh_labels_swap': (C, "Watch out! Rui swapped the rack labels in the warehouse!"),
 }
 VOICE = {
  'player': dict(model='/workspace/voices/en_US-ryan-high.onnx', ls=0.95, pitch=1.0, boss=False),

@@ -70,6 +70,13 @@ var rival_name := ""
 var _rival_lead := false
 var _rival_surge := 0.0
 var fabric_idx := 0
+# ---- v2.3 warehouse & order board state
+var shift_orders: Array[Dictionary] = []
+var active_order_idx := 0
+var wh_entered := false
+var wh_tut_step := -1
+var _stockout_warned := false
+var auto_cut_t := 0.0
 var chaos_jobs: Array = []
 var tut_step := -1
 var guide: Node3D
@@ -243,6 +250,7 @@ func _build_scene(c: Dictionary, demo := false, new_station := -1) -> void:
 	world.fabric = int(c.get("fabric", 0))
 	game_root.add_child(world)
 	world.build(_theme_sky(), _outfit())
+	world.build_warehouse(int(c.get("level", 1)), save.d.get("wh_stock", {}))
 	opener = Opener.new()
 	opener.game = self
 	opener.rate_mult = 1.0 + 0.1 * save.upg("tower_speed")
@@ -628,7 +636,14 @@ func _play_update(delta: float) -> void:
 	_tutorial_update(delta)
 	sfx.set_loop(sfx.alarm, opener.jammed or event.get("type", "") == "fire")
 	var ft := Vector3(fpos.x * 0.35 + 1.0, 0, fpos.z * 0.3 + 1.2)
-	_cam(delta, ft, 31.0, CAM_YAW, 52.0)
+	var cdist := 31.0
+	if world.warehouse and world.warehouse.is_inside(fpos):
+		ft = Vector3(clampf(fpos.x, -26.5, -18.5), 0, clampf(fpos.z * 0.45 - 0.5, -3.5, 2.5))
+		cdist = 26.0
+		if not wh_entered:
+			wh_entered = true
+			_on_enter_warehouse()
+	_cam(delta, ft, cdist, CAM_YAW, 52.0)
 	hud.update_play(delta)
 	if cfg["tutorial"] and kg >= float(cfg["quota"]):
 		_end_shift()
@@ -709,17 +724,24 @@ func open_cut_for_slot(i: int) -> void:
 		return
 	sfx.play("click")
 	hud.job.visible = false
-	hud.cut.open_for(b)
+	hud.cut.open_for(b, save.upg("scissors"), rush_t > 0.0)
 
 func bale_unwrapped(b: Bale) -> void:
 	if b == null or not is_instance_valid(b):
 		return
 	b.open_bale()
-	sfx.play("place")
-	straps_cut += 3
-	save.mission_event("straps", 3)
+	sfx.play("bale_poof", randf_range(0.95, 1.06), -2.0)
+	var n_s := b.strap_count()
+	straps_cut += n_s
+	save.mission_event("straps", n_s)
 	var c := 15 + level * 2
-	_gain(c, b.global_position + Vector3(0, 1.2, 0), "+%d" % c)
+	if hud.cut.last_clean_cut:
+		var bonus_c := 20 + level * 3
+		c += bonus_c
+		add_rush("bale", 0.6)
+		_gain(c, b.global_position + Vector3(0, 1.4, 0), "CLEAN CUT! +$%d" % int(c * coin_mult()))
+	else:
+		_gain(c, b.global_position + Vector3(0, 1.2, 0), "+%d" % c)
 	toast("Bale %d opened! Ready for the take-off tower." % (b.slot + 1))
 
 func _spawn_metal() -> void:
@@ -1007,6 +1029,13 @@ func on_job_finished(id: int, ok: bool) -> void:
 		event = {}
 		_bump_combo()
 		juice.pop("REPAIRED!", Vector2(640, 300), Color("8dffb0"), 50)
+	elif id == -14:
+		_clear_chaos_job(-14)
+		if world.warehouse:
+			world.warehouse.restore_labels()
+		add_rush("bust")
+		honk(true)
+		juice.pop("RACK LABELS FIXED!", Vector2(640, 280), Color("8dffb0"), 46)
 	elif id <= -10:
 		_sab_countered(id)
 	elif id == -3:
@@ -1055,6 +1084,17 @@ func _pickup(f: Forklift, b: Bale) -> void:
 		if hud.cut.bale == b:
 			hud.cut.visible = false
 	b.in_truck = false
+	if b.in_camion:
+		b.in_camion = false
+		b.set_meta("from_camion", true)
+	if b.rack_idx >= 0:
+		var rmat := b.material_id
+		b.rack_idx = -1
+		var st_d: Dictionary = save.d["wh_stock"]
+		st_d[rmat] = maxi(0, int(st_d.get(rmat, 1)) - 1)
+		if world.warehouse:
+			world.warehouse.refresh_labels()
+		_on_bale_picked_for_order(b)
 	b.carried = true
 	b.set_collidable(false)
 	var gt := b.global_transform
@@ -1090,6 +1130,8 @@ func support_height(fp: Vector3, f: Forklift = null) -> float:
 	var h := 0.0
 	if world.in_truck_bed(fp):
 		h = World.BED_H
+	elif world.warehouse and world.warehouse.in_camion_bed(fp):
+		h = Warehouse.BED_H
 	elif world.on_pallet(fp):
 		h = 0.15
 	for b in world.bales:
@@ -1124,6 +1166,52 @@ func release_bale(f: Forklift = null) -> void:
 		return
 	var top: Bale = b.above if b.above != null and is_instance_valid(b.above) and b.above.get_parent() == b else null
 	var fp := f.fork_world()
+	# v2.3: Put-away sorting onto colour-coded warehouse racks
+	if world.warehouse != null and world.warehouse.is_inside(fp):
+		var r_idx := world.warehouse.rack_at(fp)
+		if r_idx >= 0:
+			var rack_mat := String(Econ.MATERIALS[r_idx]["id"])
+			if b.material_id != rack_mat:
+				sfx.play("warn", 1.1, -2.0)
+				hud.flash_red()
+				var need_m := Econ.material_def(b.material_id)
+				_refuse("Wrong rack! %s belongs on Rack %s!" % [String(need_m["name"]).to_upper(), String(need_m["rack"])])
+				return
+			var lvl := 1 if f.fork_h >= 0.85 else 0
+			var sp := world.warehouse.rack_free_slot(r_idx, lvl)
+			if sp == Vector3.INF:
+				sp = world.warehouse.rack_free_slot(r_idx, 1 - lvl)
+			if sp == Vector3.INF:
+				_refuse("Rack %s is full (4/4)!" % String(Econ.MATERIALS[r_idx]["rack"]))
+				return
+			var gt_r := b.global_transform
+			b.get_parent().remove_child(b)
+			world.add_child(b)
+			b.global_transform = gt_r
+			b.carried = false
+			f.carried = null
+			f.last_released = b
+			b.rack_idx = r_idx
+			b.in_camion = false
+			b.base_y = sp.y
+			b.set_collidable(true)
+			var tw_r := b.create_tween()
+			tw_r.set_parallel(true)
+			tw_r.tween_property(b, "position", sp, 0.16)
+			tw_r.tween_property(b, "quaternion", Quaternion.IDENTITY, 0.16)
+			var st_d: Dictionary = save.d["wh_stock"]
+			st_d[b.material_id] = mini(4, int(st_d.get(b.material_id, 0)) + 1)
+			world.warehouse.refresh_labels()
+			var pay_pa := 35 + level * 4
+			_gain(pay_pa, sp + Vector3(0, 1.5, 0), "PUT-AWAY! +$%d" % int(pay_pa * coin_mult()))
+			add_rush("bale")
+			sfx.play("place")
+			if b.has_meta("from_camion"):
+				b.remove_meta("from_camion")
+				toast("Sorted onto Rack %s!" % String(Econ.MATERIALS[r_idx]["rack"]), 1.8)
+				if not bool(save.d.get("stockout_tut_done", false)):
+					save.d["stockout_tut_done"] = true
+			return
 	var support := support_height(fp, f)
 	var stack_on: Bale = null
 	for o in world.bales:
@@ -1163,6 +1251,9 @@ func release_bale(f: Forklift = null) -> void:
 	b.base_y = support
 	var tp := Vector3(fp.x, support, fp.z)
 	var tq := Quaternion(Vector3.UP, f.rotation.y)
+	if slot >= 0 and state == "play":
+		if not _check_material_for_order(b):
+			return
 	if slot >= 0:
 		tp = opener.slot_pos(slot)
 		tq = Quaternion.IDENTITY
@@ -1221,13 +1312,21 @@ func _placed_on_line(f: Forklift, b: Bale, slot: int) -> void:
 	bales_placed += 1
 	save.add_stat("bales", 1)
 	save.mission_event("bales", 1)
+	_on_bale_delivered_to_opener(b, slot)
 	add_rush("bale")
 	if combo_t > COMBO_WINDOW * 0.5:
 		add_rush("fast")
 	_bump_combo()
 	var c := 10 + level * 2
 	_gain(c, opener.slot_pos(slot) + Vector3(0, 1.4, 0))
-	if tut_step < 0:
+	if state == "play" and not autotest and shot == "":
+		if auto_cut_t > 0.0:
+			sfx.play("steel_snap_heavy", randf_range(0.95, 1.05), -2.0)
+			hud.cut.last_clean_cut = true
+			bale_unwrapped(b)
+		elif not hud.cut.visible:
+			hud.cut.open_for(b, save.upg("scissors"), rush_t > 0.0)
+	elif tut_step < 0:
 		toast("Bale on slot %d!  CUT STRAPS" % (slot + 1))
 
 func _refuse(msg: String) -> void:
@@ -1979,6 +2078,104 @@ func _run_shot() -> void:
 			await get_tree().create_timer(1.7).timeout
 			dialog.bark("rui_laugh")
 			await get_tree().create_timer(0.4).timeout
+		"v23wh":
+			save.d["story_on"] = false
+			save.d["fabrics_seen"] = 10
+			save.d["wh_stock"] = {"cotton": 4, "polyester": 3, "viscose": 4, "recycled": 2, "lyocell": 4, "elastane": 4}
+			_start_level_real(45)
+			await _frames(5)
+			sab_plan = []
+			dialog.hide_bark()
+			forklift.position = Vector3(-22.0, 0, 1.2)
+			forklift.rotation.y = 0.3
+			await _frames(20)
+			dialog.hide_bark()
+			cam.position = Vector3(-22.8, 12.2, 9.8)
+			cam.look_at(Vector3(-22.8, 1.2, -4.0), Vector3.UP)
+			await _frames(8)
+		"v23board":
+			save.d["story_on"] = false
+			save.d["fabrics_seen"] = 10
+			_start_level_real(30)
+			await _frames(5)
+			sab_plan = []
+			meta.open_order_board()
+			await _frames(20)
+		"v23truck":
+			save.d["story_on"] = false
+			save.d["fabrics_seen"] = 10
+			save.d["wh_stock"] = {"cotton": 1, "polyester": 0, "viscose": 3, "recycled": 2, "lyocell": 4, "elastane": 4}
+			_start_level_real(16)
+			await _frames(5)
+			sab_plan = []
+			world.warehouse.order_camion(["polyester", "polyester", "cotton", "viscose", "polyester", "cotton"], 0.05)
+			for k in 120:
+				await get_tree().process_frame
+			dialog.hide_bark()
+			forklift.position = Vector3(-28.0, 0, 1.8)
+			forklift.rotation.y = PI / 2
+			forklift.fork_h = 0.62
+			cam.position = Vector3(-25.5, 11.5, 11.0)
+			cam.look_at(Vector3(-28.5, 1.2, 0.2), Vector3.UP)
+			await _frames(15)
+		"v23report":
+			save.d["story_on"] = false
+			save.d["fabrics_seen"] = 10
+			save.d["stations_seen"] = 10
+			save.d["wh_stock"] = {"cotton": 4, "polyester": 0, "viscose": 4, "recycled": 4, "lyocell": 4, "elastane": 4}
+			_start_level_real(10)
+			await _frames(5)
+			sab_plan = []
+			forklift.position = Vector3(-18.5, 0, -1.2)
+			forklift.rotation.y = 0.0
+			report_stockout_to_chief()
+			dialog.bark("wh_order_truck")
+			await _frames(15)
+			cam.position = Vector3(-19.5, 11.5, 9.5)
+			cam.look_at(Vector3(-20.0, 1.2, -3.5), Vector3.UP)
+			await _frames(8)
+		"v23laydown":
+			save.d["story_on"] = false
+			_start_level_real(10)
+			await _frames(5)
+			sab_plan = []
+			# Place blend P-C-P on slots 0, 1, 2 and carry 4th bale C
+			var mats := ["polyester", "cotton", "polyester"]
+			for i in 3:
+				var b := world.spawn_bale(opener.slot_pos(i), 0.0)
+				b.set_material(mats[i])
+				b.slot = i
+				opener.slot_bales[i] = b
+				_on_bale_delivered_to_opener(b, i)
+			var b4 := world.spawn_bale(Vector3(4.5, 0, 0.6), 0.0)
+			b4.set_material("cotton")
+			forklift.position = Vector3(5.6, 0, 0.8)
+			forklift.rotation.y = 0.35
+			_pickup(forklift, b4)
+			await _frames(25)
+			cam.position = Vector3(4.8, 11.0, 9.5)
+			cam.look_at(Vector3(4.5, 0.8, -2.5), Vector3.UP)
+			await _frames(10)
+		"v23cut":
+			save.d["story_on"] = false
+			save.d["fabrics_seen"] = 10
+			save.d["stations_seen"] = 10
+			_start_level_real(10)
+			await _frames(5)
+			sab_plan = []
+			var cb := world.spawn_bale(opener.slot_pos(1), 0.0)
+			cb.set_material("polyester")
+			cb.slot = 1
+			opener.slot_bales[1] = cb
+			forklift.position = Vector3(2.8, 0, 1.8)
+			forklift.rotation.y = 0.2
+			hud.cut.open_for(cb, 2, false)
+			await _frames(5)
+			# Cut the first steel band so it visibly recoils with sparks while the big tesoura hovers on band 2
+			hud.cut._cut_strap(0, hud.cut._bale_rect().get_center().y)
+			hud.cut._scissor_pos = Vector2(hud.cut._strap_x(1) - 18, hud.cut._bale_rect().get_center().y)
+			hud.cut._scissor_angle = -0.18
+			await _frames(8)
 		"v22garage":
 			save.d["coins"] = 30000
 			save.give_skin("fork", "neon")
@@ -2264,6 +2461,7 @@ func _run_autotest() -> void:
 	save.set_upg("carry2", 1)
 	start_level(20)
 	await _frames(3)
+	shift_orders = []
 	_ok(state == "play" and mill.built_n == 5, "level 20 has 5 stations (%d)" % mill.built_n)
 	var top: Bale = null
 	for b in world.bales:
@@ -2464,6 +2662,7 @@ func _run_autotest() -> void:
 	print("[name]")
 	await _test_name()
 	await _test_v22()
+	await _test_v23()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -3239,6 +3438,7 @@ func _v22_reset(_lv: int) -> void:
 	vip_x2_t = 0.0
 	vip_count = randi() % Econ.VIP_ORDERS.size()
 	fabric_idx = int(cfg.get("fabric", 0))
+	_v23_reset_orders(level)
 	showdown = bool(cfg.get("showdown", false)) and not special
 	rival_kg = 0.0
 	_rival_lead = false
@@ -3325,6 +3525,7 @@ func _end_mill_rush(silent: bool) -> void:
 
 func _rush_update(delta: float) -> void:
 	vip_x2_t = maxf(0.0, vip_x2_t - delta)
+	auto_cut_t = maxf(0.0, auto_cut_t - delta)
 	if rush_t > 0.0:
 		rush_t -= delta
 		rush = clampf(rush_t / Econ.RUSH_DUR, 0.0, 1.0)
@@ -3568,8 +3769,8 @@ func _test_v22() -> void:
 	time_left = 0.01
 	await get_tree().create_timer(0.6).timeout
 	_ok(state == "results" and int(save.d["trophies"]) == tro + 1, "showdown win: trophy + prize")
-	print("[v2.2 fabrics]")
-	_ok(String(Econ.fabric_for(1)["id"]) == "cotton" and String(Econ.fabric_for(15)["id"]) == "denim" and String(Econ.fabric_for(30)["id"]) == "silk" and String(Econ.fabric_for(45)["id"]) == "cashmere", "fabric lines by level")
+	print("[v2.2/v2.3 yarn lines]")
+	_ok(String(Econ.fabric_for(1)["id"]) == "cotton" and String(Econ.fabric_for(6)["id"]) == "pc_blend" and String(Econ.fabric_for(12)["id"]) == "rotor_denim" and String(Econ.fabric_for(16)["id"]) == "viscose" and String(Econ.fabric_for(28)["id"]) == "recycled" and String(Econ.fabric_for(36)["id"]) == "lyocell" and String(Econ.fabric_for(45)["id"]) == "elastane", "realistic yarn line progression by level")
 	_start_level_real(32)
 	await _frames(5)
 	sab_plan = []
@@ -3577,9 +3778,9 @@ func _test_v22() -> void:
 	for b in world.bales:
 		if b.core and b.core.material_override != U.cotton_mat():
 			tinted += 1
-	_ok(world.fabric == 2 and tinted > 0, "silk shift: coloured bales (%d)" % tinted)
-	_ok(mill.fabric_nodes.size() == 2, "extra fabric machinery + helper workers in the mill")
-	_ok(absf(coin_mult() - 1.45) < 0.01, "silk pays x1.45")
+	_ok(world.fabric == 5 and tinted > 0, "recycled air-jet shift: coloured bales (%d)" % tinted)
+	_ok(mill.fabric_nodes.size() == 3, "extra yarn machinery + helper workers in the mill")
+	_ok(absf(coin_mult() - 1.55) < 0.01, "recycled air-jet pays x1.55")
 	print("[v2.2 polish]")
 	var path := rui_path(RUI_ENTRY, Vector3(-2.6, 0, -1.4))
 	var clean := true
@@ -3594,5 +3795,411 @@ func _test_v22() -> void:
 	_ok(path.size() >= 2 and clean, "Rui's route goes around the bale stock and the line")
 	var rf := _reaction_for({"passed": false, "stars": 0})
 	_ok(rf.size() == 3 and bool(rf[1]), "boss reaction picked before results")
+	goto_menu()
+	await _frames(2)
+
+
+# ================================================================ v2.3: Warehouse, Order Board, Stockout & Camion
+func _v23_reset_orders(lv: int) -> void:
+	wh_entered = false
+	wh_tut_step = -1
+	_stockout_warned = false
+	auto_cut_t = 0.0
+	shift_orders = Econ.generate_orders(lv, Save.today())
+	active_order_idx = 0
+	if not shift_orders.is_empty() and opener != null:
+		opener.set_pattern(shift_orders[0]["recipe"])
+	# Warehouse tutorial on first non-tutorial shift
+	if not autotest and shot == "" and lv >= 2 and not bool(save.d.get("wh_tut_done", false)):
+		wh_tut_step = 0
+		get_tree().create_timer(1.4).timeout.connect(func() -> void:
+			if state == "play" and wh_tut_step == 0:
+				toast("Drive LEFT through the roller door into the WAREHOUSE!", 4.0))
+
+func active_order() -> Dictionary:
+	if active_order_idx >= 0 and active_order_idx < shift_orders.size():
+		return shift_orders[active_order_idx]
+	return {}
+
+func select_order(idx: int) -> void:
+	if idx < 0 or idx >= shift_orders.size():
+		return
+	active_order_idx = idx
+	if opener != null:
+		opener.set_pattern(shift_orders[idx]["recipe"])
+
+func order_pick_text() -> String:
+	var ord := active_order()
+	if ord.is_empty():
+		return ""
+	var rec: Array = ord["recipe"]
+	var deliv := int(ord.get("delivered", 0))
+	var picked := int(ord.get("picked", 0))
+	var parts: Array[String] = []
+	for i in rec.size():
+		var code := String(Econ.material_def(String(rec[i]))["code"])
+		if i < deliv:
+			parts.append("[✓%s]" % code)
+		elif i < picked:
+			parts.append("[•%s]" % code)
+		else:
+			parts.append("[ %s]" % code)
+	return " ".join(parts)
+
+func _remaining_needed_counts(ord: Dictionary) -> Dictionary:
+	var need := {}
+	for m in ord["recipe"]:
+		var mid := String(m)
+		need[mid] = int(need.get(mid, 0)) + 1
+	for sm in ord.get("slots_mats", []):
+		var mid2 := String(sm["mat"])
+		need[mid2] = maxi(0, int(need.get(mid2, 0)) - 1)
+	return need
+
+func _on_enter_warehouse() -> void:
+	if wh_tut_step == 0:
+		wh_tut_step = 1
+		toast("Pick the matching material bale from the colour-coded racks!", 3.5)
+
+func _on_bale_picked_for_order(b: Bale) -> void:
+	var ord := active_order()
+	if ord.is_empty():
+		return
+	var need := _remaining_needed_counts(ord)
+	if int(need.get(b.material_id, 0)) > 0:
+		ord["picked"] = mini(int(ord["recipe"].size()), int(ord.get("picked", 0)) + 1)
+		add_rush("bale", 0.5)
+		if wh_tut_step == 1:
+			wh_tut_step = 2
+			toast("Great! Drive back RIGHT to the Opener and drop it on a slot!", 3.5)
+	if missing_order_material() != "" and not _stockout_warned and not bool(save.d.get("stockout_tut_done", false)):
+		_stockout_warned = true
+		toast("Rack is EMPTY! Tap REPORT TO CHIEF to order a camion!", 4.0)
+
+func _check_material_for_order(b: Bale) -> bool:
+	var ord := active_order()
+	if ord.is_empty():
+		return true
+	var need := _remaining_needed_counts(ord)
+	if int(need.get(b.material_id, 0)) > 0:
+		return true
+	# Wrong material! Buzzer + reject + boss/chief reaction
+	sfx.play("warn", 1.15, -1.0)
+	hud.flash_red()
+	add_shake(0.35)
+	safety += 1
+	dialog.bark("wh_wrong_mat")
+	var want_name := "COTTON"
+	for k in need.keys():
+		if int(need[k]) > 0:
+			want_name = String(Econ.material_def(String(k))["name"]).to_upper()
+			break
+	_refuse("WRONG MATERIAL! Order needs %s, not %s!" % [want_name, String(Econ.material_def(b.material_id)["name"]).to_upper()])
+	return false
+
+func _on_bale_delivered_to_opener(b: Bale, slot: int) -> void:
+	var ord := active_order()
+	if ord.is_empty():
+		return
+	if wh_tut_step == 2:
+		wh_tut_step = -1
+		save.d["wh_tut_done"] = true
+	var need := _remaining_needed_counts(ord)
+	if int(need.get(b.material_id, 0)) <= 0:
+		return
+	ord["delivered"] = int(ord.get("delivered", 0)) + 1
+	ord["picked"] = maxi(int(ord.get("picked", 0)), int(ord["delivered"]))
+	(ord["slots_mats"] as Array).append({"slot": slot, "mat": b.material_id})
+	if int(ord["delivered"]) >= (ord["recipe"] as Array).size():
+		_complete_active_order()
+
+func _complete_active_order() -> void:
+	var ord := active_order()
+	if ord.is_empty():
+		return
+	var pay := float(ord["payout"])
+	if bool(ord.get("x2", false)):
+		pay *= 2.0
+	var perfect := false
+	if bool(ord.get("blend", false)):
+		var rec: Array = ord["recipe"]
+		var sm: Array = ord.get("slots_mats", [])
+		perfect = sm.size() == rec.size()
+		for i in sm.size():
+			var s_idx := int(sm[i]["slot"])
+			var mat := String(sm[i]["mat"])
+			if s_idx < rec.size() and String(rec[s_idx]) != mat:
+				perfect = false
+				break
+	if perfect:
+		pay *= 1.5
+		save.d["perfect_mixes"] = int(save.d.get("perfect_mixes", 0)) + 1
+		dialog.bark("wh_perfect_mix")
+		juice.banner("PERFECT MIX! +50%", "%s   +$%d" % [String(ord["title"]), int(pay)], Color("8dffb0"), 1.5)
+		add_rush("vip")
+	else:
+		juice.banner("ORDER COMPLETE!", "%s   +$%d" % [String(ord["title"]), int(pay)], Color("ffd21a"), 1.3)
+		add_rush("bale", 1.5)
+	_gain(pay, opener.slot_pos(0) + Vector3(0, 2.2, 0), "ORDER +$%d!" % int(pay * coin_mult()))
+	juice.confetti(Vector2(640, 240), 75)
+	sfx.play("cash")
+	honk(true)
+	save.d["orders_done"] = int(save.d.get("orders_done", 0)) + 1
+	# Rotate to next order
+	shift_orders.remove_at(active_order_idx)
+	if shift_orders.is_empty():
+		shift_orders = Econ.generate_orders(level, Save.today())
+	active_order_idx = clampi(active_order_idx, 0, shift_orders.size() - 1)
+	if opener != null and not shift_orders.is_empty():
+		opener.set_pattern(shift_orders[active_order_idx]["recipe"])
+
+func missing_order_material() -> String:
+	if world == null or world.warehouse == null:
+		return ""
+	var ord := active_order()
+	if ord.is_empty():
+		return ""
+	var need := _remaining_needed_counts(ord)
+	for mid in need.keys():
+		if int(need[mid]) > 0 and world.warehouse.stock_of(String(mid)) <= 0:
+			return String(mid)
+	return ""
+
+func report_stockout_to_chief() -> void:
+	if world == null or world.warehouse == null:
+		return
+	var wh := world.warehouse
+	if wh.camion_state != "away":
+		return
+	var manifest: Array[String] = []
+	var miss := missing_order_material()
+	if miss != "":
+		manifest.append(miss)
+		manifest.append(miss)
+	for mid in Econ.unlocked_materials(level):
+		if wh.stock_of(mid) < 4 and manifest.size() < 6:
+			manifest.append(mid)
+	while manifest.size() < 4:
+		manifest.append(miss if miss != "" else "cotton")
+	dialog.bark("wh_order_truck")
+	wh.order_camion(manifest, 12.0)
+	juice.banner("CHIEF ORDERED CAMION!", "Arriving at warehouse dock in 12s", Color("7fe8ff"), 1.3)
+	sfx.play("chime")
+
+func rush_camion_now() -> void:
+	if world and world.warehouse:
+		world.warehouse.rush_camion()
+		toast("Supplier camion rushing to the dock!", 2.0)
+
+func on_camion_arrived(count: int) -> void:
+	sfx.play("horn_truck", 1.0, -3.0)
+	dialog.bark("wh_truck_here")
+	juice.banner("CAMION AT DOCK!", "Unload %d bales onto matching racks!" % count, Color("ffd21a"), 1.4)
+
+func on_camion_unloaded() -> void:
+	save.d["camions_unloaded"] = int(save.d.get("camions_unloaded", 0)) + 1
+	var pay := 150 + level * 10
+	_gain(pay, Warehouse.CAMION_HOME + Vector3(0, 2.5, 0), "CAMION UNLOADED! +$%d" % int(pay * coin_mult()))
+	sfx.play("cash")
+	sfx.play("cheer", 1.0, -4.0)
+	add_rush("vip")
+
+func enable_auto_cut(sec := 60.0) -> void:
+	auto_cut_t = maxf(auto_cut_t, sec)
+	if hud.cut.visible and hud.cut.bale != null:
+		hud.cut.cut_all_for_test()
+	toast("AUTO-CUT active for %ds!" % int(sec), 2.5)
+	sfx.play("unlock")
+
+func double_active_order() -> void:
+	var ord := active_order()
+	if not ord.is_empty():
+		ord["x2"] = true
+		toast("Active order payout DOUBLED!", 2.2)
+		sfx.play("unlock")
+
+func autopick_active_order() -> void:
+	var ord := active_order()
+	if ord.is_empty() or state != "play":
+		return
+	var need := _remaining_needed_counts(ord)
+	for mid in need.keys():
+		var cnt := int(need[mid])
+		for k in cnt:
+			var sl := _any_free_slot()
+			if sl < 0:
+				sl = 0
+			var b := world.spawn_bale(opener.slot_pos(sl), 0.0)
+			b.set_material(String(mid))
+			b.slot = sl
+			opener.slot_bales[sl] = b
+			_on_bale_delivered_to_opener(b, sl)
+	toast("Auto-picked and delivered the order!", 2.2)
+
+func trigger_rack_swap_sabotage() -> void:
+	if world == null or world.warehouse == null:
+		return
+	var unl := Econ.unlocked_materials(level)
+	if unl.size() < 2:
+		return
+	world.warehouse.swap_labels(0, 1)
+	dialog.bark("wh_labels_swap")
+	chaos_jobs.append({"id": -14, "kind": "tap", "label": "FIX RACK LABELS!", "color": Color("9b4dff")})
+	sfx.play("warn", 1.1, -3.0)
+
+# ================================================================ v2.3 autotests
+func _test_v23() -> void:
+	print("[v2.3 warehouse & orders]")
+	save.d = Save.defaults()
+	save.d["story_on"] = false
+	save.d["unlocked"] = 50
+	save.d["wh_stock"] = {"cotton": 4, "polyester": 1, "viscose": 4, "recycled": 4, "lyocell": 4, "elastane": 4}
+	_start_level_real(10)
+	await _frames(5)
+	sab_plan = []
+	var wh := world.warehouse
+	_ok(wh != null and wh.rack_nodes.size() == 6, "separate warehouse built with 6 racks (A-F)")
+	_ok(not wh.is_inside(forklift.position), "forklift starts in production yard")
+	# Drive into warehouse through roller door
+	forklift.position = Vector3(-16.0, 0, Warehouse.DOOR_Z)
+	await _frames(5)
+	_ok(wh.is_inside(forklift.position), "forklift drives inside warehouse")
+	_ok(wh.stock_of("cotton") == 4 and wh.stock_of("polyester") == 1, "initial rack stock matches save")
+	# Active order on level 10 should be PC 65/35 blend ([P, C, P, C])
+	var ord := active_order()
+	_ok(not ord.is_empty() and bool(ord["blend"]) and (ord["recipe"] as Array).size() == 4, "blend order generated (%s)" % String(ord.get("title", "")))
+	# Pick polyester bale from Rack B (stock drops 1 -> 0 -> EMPTY!)
+	var poly_b: Bale = null
+	for b in world.bales:
+		if b.rack_idx == 1:
+			poly_b = b
+			break
+	_ok(poly_b != null, "polyester bale found on Rack B")
+	_pickup(forklift, poly_b)
+	await _frames(2)
+	_ok(wh.stock_of("polyester") == 0 and int(save.d["wh_stock"]["polyester"]) == 0, "picking from rack decrements stock to 0")
+	_ok(missing_order_material() == "polyester", "stockout detected for polyester")
+	# Wrong material rejection on opener: spawn viscose bale and try placing on opener slot 0 during PC order
+	var wrong_b := world.spawn_bale(Vector3(0, 0, 0), 0.0)
+	wrong_b.set_material("viscose")
+	var saf0 := safety
+	_ok(not _check_material_for_order(wrong_b) and safety == saf0 + 1, "wrong material rejected with penalty")
+	world.remove_bale(wrong_b)
+	# Clear any pre-placed bale on slot 0 so we test fresh laydown on slot 0..3
+	if opener.slot_bales[0] != null:
+		world.remove_bale(opener.slot_bales[0])
+		opener.slot_bales[0] = null
+	# Release carried polyester bale onto slot 0
+	forklift.position = opener.slot_pos(0) + Vector3(0, 0, 1.56)
+	forklift.rotation.y = 0.0
+	forklift.fork_h = 0.0
+	release_bale(forklift)
+	await _frames(3)
+	_ok(opener.slot_bales[0] == poly_b and int(active_order()["delivered"]) == 1, "correct material delivered to opener slot 0")
+	# Stockout -> Report to Chief -> Camion arrives -> Unload -> Put-away
+	report_stockout_to_chief()
+	_ok(wh.camion_state == "ordered", "reported stockout to Chief Fernanda, camion ordered")
+	rush_camion_now()
+	await get_tree().create_timer(3.2).timeout
+	_ok(wh.camion_state == "parked" and wh.camion_bales_left() >= 4, "camion arrived at warehouse dock with bales (%d)" % wh.camion_bales_left())
+	# Pick a polyester bale from camion and try putting it on WRONG rack (Rack A Cotton) -> rejected
+	var cb: Bale = null
+	for b in world.bales:
+		if b.in_camion and b.material_id == "polyester":
+			cb = b
+			break
+	_ok(cb != null, "polyester bale on camion")
+	_pickup(forklift, cb)
+	forklift.position = Vector3(Warehouse.RACK_XS[0], 0, Warehouse.RACK_Z + 1.56)
+	forklift.rotation.y = 0.0
+	forklift.fork_h = 0.15
+	release_bale(forklift)
+	_ok(forklift.carried == cb, "wrong rack put-away rejected")
+	# Put it away on CORRECT rack (Rack B Polyester, upper shelf)
+	forklift.position = Vector3(Warehouse.RACK_XS[1], 0, Warehouse.RACK_Z + 1.56)
+	forklift.fork_h = 1.45
+	release_bale(forklift)
+	await _frames(3)
+	_ok(forklift.carried == null and wh.stock_of("polyester") == 1 and cb.base_y > 1.0, "correct rack put-away restocks upper shelf")
+	# Complete remaining 3 bales of PC 65/35 blend in exact pattern P(0)-C(1)-P(2)-C(3) -> Perfect Mix!
+	var pm0 := int(save.d["perfect_mixes"])
+	var od0 := int(save.d["orders_done"])
+	var sc0 := shift_coins
+	var rem_mats := [["cotton", 1], ["polyester", 2], ["cotton", 3]]
+	for pair in rem_mats:
+		var mb := world.spawn_bale(opener.slot_pos(int(pair[1])), 0.0)
+		mb.set_material(String(pair[0]))
+		mb.slot = int(pair[1])
+		opener.slot_bales[int(pair[1])] = mb
+		_on_bale_delivered_to_opener(mb, int(pair[1]))
+	_ok(int(save.d["orders_done"]) == od0 + 1 and int(save.d["perfect_mixes"]) == pm0 + 1 and shift_coins > sc0, "blend order completed with Perfect Mix bonus & payout")
+	# Rui swapped rack labels sabotage + counter
+	trigger_rack_swap_sabotage()
+	_ok(wh.swapped_pair.size() == 2, "Rui swapped rack labels")
+	on_job_finished(-14, true)
+	_ok(wh.swapped_pair.is_empty(), "swapped rack labels restored")
+	# Order board modal + daily market prices + ad hooks
+	var mkt := Econ.market_prices(Save.today())
+	_ok(mkt.has("cotton") and mkt.has("polyester") and int(mkt["cotton"]["price"]) > 0, "daily fibre market prices generated")
+	meta.open_order_board()
+	await _frames(3)
+	meta.on_reward("order_2x")
+	_ok(bool(active_order()["x2"]), "2x order payout ad hook works")
+	meta.clear_modal()
+	# ---- v2.3 Manual Giant Scissors ("Tesoura") & Steel Bands tests
+	print("[v2.3 scissors & steel bands]")
+	var sb_v := world.spawn_bale(opener.slot_pos(0), 0.0)
+	sb_v.set_material("viscose")
+	_ok(sb_v.strap_count() == 2, "viscose bale has 2 steel bands")
+	sb_v.set_material("lyocell")
+	_ok(sb_v.strap_count() == 4, "lyocell bale has 4 steel bands")
+	sb_v.set_material("polyester")
+	sb_v.slot = 0
+	opener.slot_bales[0] = sb_v
+	_ok(sb_v.strap_count() == 3, "polyester bale has 3 steel bands")
+	# Manual swipe cutting
+	hud.cut.open_for(sb_v, 0, false)
+	_ok(hud.cut.visible and hud.cut.strap_n == 3, "tesoura overlay opens with 3 steel bands")
+	var br := hud.cut._bale_rect()
+	hud.cut.swipe(Vector2(0, br.get_center().y), Vector2(hud.cut._strap_x(0) + 15, br.get_center().y))
+	_ok(hud.cut.cut[0] and not hud.cut.cut[1] and hud.cut.visible, "single swipe cuts 1 steel band at Lv 0")
+	hud.cut.cut_all_for_test()
+	_ok(not hud.cut.visible and sb_v.state == Bale.OPEN, "cut_all_for_test opens bale cleanly")
+	# Heavy Tesoura Lv 3 upgrade cuts 2 steel bands in one swipe
+	var sb_l := world.spawn_bale(opener.slot_pos(1), 0.0)
+	sb_l.set_material("lyocell")
+	sb_l.slot = 1
+	opener.slot_bales[1] = sb_l
+	hud.cut.open_for(sb_l, 3, false)
+	hud.cut._try_tap_cut(Vector2(hud.cut._strap_x(0), br.get_center().y))
+	_ok(hud.cut.cut[0] and hud.cut.cut[1] and not hud.cut.cut[2], "Heavy Tesoura Lv 3 cuts 2 steel bands per tap/swipe")
+	hud.cut.cut_all_for_test()
+	# Mill Rush 1-tap cut snaps all bands at once
+	var sb_r := world.spawn_bale(opener.slot_pos(2), 0.0)
+	sb_r.set_material("cotton")
+	sb_r.slot = 2
+	opener.slot_bales[2] = sb_r
+	hud.cut.open_for(sb_r, 0, true)
+	hud.cut._try_tap_cut(br.get_center())
+	_ok(not hud.cut.visible and sb_r.state == Bale.OPEN, "Mill Rush 1-tap cuts all steel bands at once")
+	# Auto-Cut rewarded ad hook
+	meta.on_reward("auto_cut")
+	_ok(auto_cut_t >= 55.0, "Auto-Cut rewarded ad activates for 60s")
+	# Save reload + v2.2 save migration
+	save.save_game()
+	var s_rel := Save.new()
+	s_rel.load_game(save.path)
+	_ok(int(s_rel.d["orders_done"]) == od0 + 1 and int(s_rel.d["perfect_mixes"]) == pm0 + 1, "v2.3 order stats persist across reload")
+	var old22 := Save.defaults()
+	old22.erase("wh_stock")
+	old22.erase("orders_done")
+	old22.erase("wh_tut_done")
+	old22["coins"] = 12345
+	var f22 := FileAccess.open("user://old_v22_save.json", FileAccess.WRITE)
+	f22.store_string(JSON.stringify(old22))
+	f22.close()
+	var s22 := Save.new()
+	s22.load_game("user://old_v22_save.json")
+	_ok(s22.coins() == 12345 and int(s22.d["wh_stock"]["cotton"]) == 4 and not bool(s22.d["wh_tut_done"]), "v2.2 save migrates cleanly to v2.3")
 	goto_menu()
 	await _frames(2)

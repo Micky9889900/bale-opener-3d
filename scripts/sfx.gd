@@ -47,6 +47,10 @@ func _ready() -> void:
 	streams["rush_end"] = _arp([1046.5, 783.99, 659.25, 523.25], 0.07, 0.3)
 	streams["sparkle"] = _arp([2093.0, 2637.0, 3136.0, 2637.0, 3520.0], 0.035, 0.22)
 	streams["spin_win"] = _arp([523.25, 783.99, 1046.5, 1568.0, 2093.0], 0.06, 0.38)
+	# v2.3: metallic scissor snip + tensioned steel band twang/ping + bale expansion whump/poof
+	streams["steel_snip"] = _steel_snip(false)
+	streams["steel_snap_heavy"] = _steel_snip(true)
+	streams["bale_poof"] = _bale_poof()
 	music = AudioStreamPlayer.new()
 	music.volume_db = -11.0
 	add_child(music)
@@ -302,3 +306,57 @@ func _hydro_wave() -> AudioStreamWAV:
 		y = lerpf(y, randf_range(-1.0, 1.0), 0.5)
 		s[i] = (sin(t * 220.0 * TAU) * 0.3 + sin(t * 440.0 * TAU) * 0.15 + y * 0.25) * 0.6
 	return _wav(s, true)
+
+
+func _steel_snip(heavy: bool) -> AudioStreamWAV:
+	var dur := 0.52 if heavy else 0.38
+	var n := int(dur * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var y := 0.0
+	var ph1 := 0.0
+	var ph2 := 0.0
+	var ph3 := 0.0
+	var ph4 := 0.0
+	var f0 := 540.0 if heavy else 790.0
+	for i in n:
+		var t := float(i) / RATE
+		# 0..0.025s: sharp metallic scissor blade clack/snip
+		var clack := 0.0
+		if t < 0.028:
+			y = lerpf(y, randf_range(-1.0, 1.0), 0.92)
+			var c_env := exp(-t * 140.0)
+			clack = (y * 0.6 + sin(t * TAU * 3400.0) * 0.4 + sin(t * TAU * 5100.0) * 0.3) * c_env * 0.85
+		# 0.018s+: springy tensioned steel wire twang / ping with upward pitch recoil
+		var twang := 0.0
+		if t >= 0.016:
+			var lt := t - 0.016
+			var bend := 1.0 + 0.16 * exp(-lt * 22.0) * cos(lt * TAU * 18.0)
+			ph1 += f0 * bend / RATE
+			ph2 += (f0 * 2.04) * bend / RATE
+			ph3 += (f0 * 3.17) * bend / RATE
+			ph4 += (f0 * 4.62) / RATE
+			var dec := 7.0 if heavy else 10.5
+			var t_env := minf(1.0, lt * 350.0) * exp(-lt * dec)
+			twang = (sin(ph1 * TAU) * 0.45 + sin(ph2 * TAU) * 0.3 + sin(ph3 * TAU) * 0.18 + sin(ph4 * TAU) * 0.12) * t_env * (0.72 if heavy else 0.58)
+		s[i] = clampf(clack + twang, -1.0, 1.0)
+	return _wav(s)
+
+func _bale_poof() -> AudioStreamWAV:
+	var dur := 0.46
+	var n := int(dur * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var ph := 0.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		# Soft low whump (98 Hz dropping to 42 Hz)
+		var f := lerpf(98.0, 42.0, minf(1.0, t * 4.5))
+		ph += f / RATE
+		var whump := sin(ph * TAU) * minf(1.0, t * 50.0) * exp(-t * 8.0) * 0.58
+		# Breathy compressed-cotton expansion poof (filtered noise)
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.16)
+		var poof := lp * minf(1.0, t * 25.0) * exp(-t * 6.5) * 0.65
+		s[i] = clampf(whump + poof, -1.0, 1.0)
+	return _wav(s)

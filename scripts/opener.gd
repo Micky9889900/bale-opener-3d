@@ -13,6 +13,8 @@ var n := 4
 var slot_bales: Array = []
 var marks: Array[MeshInstance3D] = []
 var mark_mats: Array[StandardMaterial3D] = []
+var slot_lbls: Array[Label3D] = []
+var slot_pattern: Array[String] = []
 var tower: Node3D
 var head: Node3D
 var roller: MeshInstance3D
@@ -76,6 +78,7 @@ func _build() -> void:
 		lb.outline_size = 12
 		lb.modulate = Color(1, 1, 1, 0.9)
 		lb.rotation = Vector3(-PI / 2, 0, 0)
+		slot_lbls.append(lb)
 		lb.position = slot_pos(i) + Vector3(0, 0.03, 0.62)
 		add_child(lb)
 	# rails
@@ -253,7 +256,10 @@ func update(delta: float) -> void:
 	for i in n:
 		marks[i].visible = slot_bales[i] == null
 		var hot := i == hot_slot
-		var col := Color(1.0, 0.85, 0.2) if hot else Color(0.25, 1.0, 0.45)
+		var base_c := Color(0.25, 1.0, 0.45)
+		if i < slot_pattern.size() and slot_pattern[i] != "":
+			base_c = Color(String(Econ.material_def(slot_pattern[i])["col"]))
+		var col := Color(1.0, 0.85, 0.2) if hot else base_c
 		mark_mats[i].albedo_color = Color(col.r, col.g, col.b, (0.85 if hot else pulse))
 		mark_mats[i].emission = col
 	if game and game.sfx:
@@ -264,3 +270,18 @@ func _finish(b: Bale) -> void:
 	if b.slot >= 0 and b.slot < n:
 		slot_bales[b.slot] = null
 	game.bale_finished(b)
+
+
+func set_pattern(recipe: Array) -> void:
+	slot_pattern.clear()
+	for i in n:
+		var mid := String(recipe[i]) if i < recipe.size() else ""
+		slot_pattern.append(mid)
+		if i < slot_lbls.size() and is_instance_valid(slot_lbls[i]):
+			if mid != "":
+				var md := Econ.material_def(mid)
+				slot_lbls[i].text = "%d·%s" % [i + 1, String(md["code"])]
+				slot_lbls[i].modulate = Color(String(md["col"])).lightened(0.35)
+			else:
+				slot_lbls[i].text = str(i + 1)
+				slot_lbls[i].modulate = Color(1, 1, 1, 0.9)

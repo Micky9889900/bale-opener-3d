@@ -1342,6 +1342,14 @@ func on_reward(tag: String) -> void:
 			game.vip_add_time()
 		"vip_double":
 			game.vip_double()
+		"rush_camion":
+			game.rush_camion_now()
+		"order_2x":
+			game.double_active_order()
+		"order_autopick":
+			game.autopick_active_order()
+		"auto_cut":
+			game.enable_auto_cut(60.0)
 		"freegems":
 			free_gem_time = game.ads.now_s()
 			save.add_gems(5)
@@ -1769,3 +1777,77 @@ func _garage_fill() -> void:
 						garage_equip(k2, id), 18, Vector2(120, 56))
 				else:
 					UI.label(h, "LOCKED", 18, Color("a0a8b8")).custom_minimum_size = Vector2(110, 56)
+
+
+# =============================================================== v2.3 ORDER BOARD MODAL
+func open_order_board() -> void:
+	var v := _modal("YARN ORDER BOARD", Vector2(1060, 620))
+	# Daily fibre market prices bar
+	var mkt := Econ.market_prices(Save.today())
+	var mrow := HBoxContainer.new()
+	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	mrow.add_theme_constant_override("separation", 10)
+	v.add_child(mrow)
+	UI.label(mrow, "TODAY'S FIBRE MARKET:", 18, Color("b8c8e8"))
+	for i in mini(4, Econ.MATERIALS.size()):
+		var m: Dictionary = Econ.MATERIALS[i]
+		var info: Dictionary = mkt[String(m["id"])]
+		var tr := int(info["trend"])
+		var arr := "▲" if tr > 0 else ("▼" if tr < 0 else "•")
+		var col := Color("8dffb0") if tr > 0 else (Color("ff8a8a") if tr < 0 else Color("ffe14a"))
+		UI.label(mrow, "%s $%d %s" % [String(m["name"]), int(info["price"]), arr], 18, col)
+	# Orders list
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(980, 360)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 10)
+	sc.add_child(list)
+	var orders: Array = game.shift_orders
+	for idx in orders.size():
+		var o: Dictionary = orders[idx]
+		var is_act: bool = idx == game.active_order_idx
+		var pnl := UI.panel(list, Color("29487d") if is_act else Color("1d3058"), 16)
+		pnl.custom_minimum_size = Vector2(960, 96)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		pnl.add_child(h)
+		var rec: Array = o["recipe"]
+		var first_m := Econ.material_def(String(rec[0]))
+		h.add_child(UI.TileIcon.new("fork", Color(String(first_m["col"])), 58.0))
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(tv)
+		var rec_codes: Array[String] = []
+		for mat in rec:
+			rec_codes.append(String(Econ.material_def(String(mat))["code"]))
+		var pat := " - ".join(rec_codes)
+		UI.label(tv, String(o["title"]) + ("   [ACTIVE]" if is_act else ""), 24, Color("ffd21a") if is_act else Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		var sub := "Recipe (%d bales): %s   |   System: %s   |   Pay: $%d%s" % [rec.size(), pat, String(o["system"]), int(o["payout"]) * (2 if bool(o.get("x2", false)) else 1), "  (PERFECT MIX +50%!)" if bool(o.get("blend", false)) else ""]
+		UI.label(tv, sub, 17, Color("cfe0ff"), HORIZONTAL_ALIGNMENT_LEFT, 4)
+		var oi := idx
+		if is_act:
+			UI.label(h, "ACTIVE", 22, Color("8dffb0")).custom_minimum_size = Vector2(140, 56)
+		else:
+			UI.button(h, "SELECT", Color("2f6fd6"), func() -> void:
+				game.select_order(oi)
+				open_order_board(), 20, Vector2(140, 56))
+	# Rewarded Ad actions bar
+	var arow := HBoxContainer.new()
+	arow.alignment = BoxContainer.ALIGNMENT_CENTER
+	arow.add_theme_constant_override("separation", 14)
+	v.add_child(arow)
+	var act: Dictionary = game.active_order()
+	if not act.is_empty() and not bool(act.get("x2", false)):
+		UI.icon_button(arow, "ad", "2x ORDER PAYOUT", Color("8a5cff"), func() -> void:
+			_rewarded("order_2x")
+			open_order_board(), 20, Vector2(280, 60))
+	if not act.is_empty():
+		UI.icon_button(arow, "ad", "AUTO-PICK ORDER", Color("2f9e6a"), func() -> void:
+			close_modal()
+			_rewarded("order_autopick"), 20, Vector2(280, 60))
+	if game.world and game.world.warehouse and game.world.warehouse.camion_state == "ordered":
+		UI.icon_button(arow, "ad", "RUSH CAMION NOW", Color("e0892a"), func() -> void:
+			close_modal()
+			_rewarded("rush_camion"), 20, Vector2(280, 60))
