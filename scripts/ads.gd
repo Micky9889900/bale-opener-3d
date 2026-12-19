@@ -19,7 +19,9 @@ var _rewarded_inter: Variant = null
 var _app_open: Variant = null
 var _banner: Variant = null
 var _native: Variant = null
-var _banner_wanted := false
+var _banner_wanted := true
+var banner_visible_now := false
+var last_rewarded_time := -999.0
 var _native_wanted := false
 var _native_corner := 0
 
@@ -109,6 +111,9 @@ func _fs_callback(kind: String) -> FullScreenContentCallback:
 func _on_fs_closed(kind: String) -> void:
 	showing_fullscreen = false
 	last_fullscreen_time = now_s()
+	if kind == "rewarded" or kind == "rewarded_inter":
+		last_rewarded_time = now_s()
+	_set_banner_suppressed(false)
 	_in_bg = false
 	match kind:
 		"inter":
@@ -142,7 +147,7 @@ func _load_interstitial() -> void:
 	cb.on_ad_loaded = func(ad):
 		_interstitial = ad
 		ad.full_screen_content_callback = _fs_callback("inter")
-	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(30.0).timeout.connect(_load_interstitial)
+	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(10.0).timeout.connect(_load_interstitial)
 	InterstitialAdLoader.new().load(GameConfig.AD_INTERSTITIAL, AdRequest.new(), cb)
 
 func _load_rewarded() -> void:
@@ -152,7 +157,7 @@ func _load_rewarded() -> void:
 	cb.on_ad_loaded = func(ad):
 		_rewarded = ad
 		ad.full_screen_content_callback = _fs_callback("rewarded")
-	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(30.0).timeout.connect(_load_rewarded)
+	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(10.0).timeout.connect(_load_rewarded)
 	RewardedAdLoader.new().load(GameConfig.AD_REWARDED, AdRequest.new(), cb)
 
 func _load_rewarded_inter() -> void:
@@ -162,7 +167,7 @@ func _load_rewarded_inter() -> void:
 	cb.on_ad_loaded = func(ad):
 		_rewarded_inter = ad
 		ad.full_screen_content_callback = _fs_callback("rinter")
-	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(45.0).timeout.connect(_load_rewarded_inter)
+	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(10.0).timeout.connect(_load_rewarded_inter)
 	RewardedInterstitialAdLoader.new().load(GameConfig.AD_REWARDED_INTERSTITIAL, AdRequest.new(), cb)
 
 func _load_app_open() -> void:
@@ -172,7 +177,7 @@ func _load_app_open() -> void:
 	cb.on_ad_loaded = func(ad):
 		_app_open = ad
 		ad.full_screen_content_callback = _fs_callback("appopen")
-	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(60.0).timeout.connect(_load_app_open)
+	cb.on_ad_failed_to_load = func(_e): get_tree().create_timer(10.0).timeout.connect(_load_app_open)
 	AppOpenAdLoader.new().load(GameConfig.AD_APP_OPEN, AdRequest.new(), cb)
 
 # ---------------- public API ----------------
@@ -192,6 +197,7 @@ func show_rewarded(tag: String) -> void:
 	_earned = false
 	if not real:
 		_log("rewarded:" + tag)
+		last_rewarded_time = now_s()
 		if stub_rewarded_ok:
 			reward_granted.emit.call_deferred(tag)
 		else:
@@ -204,6 +210,7 @@ func show_rewarded(tag: String) -> void:
 	var l := OnUserEarnedRewardListener.new()
 	l.on_user_earned_reward = func(_item): _earned = true
 	showing_fullscreen = true
+	_set_banner_suppressed(true)
 	_rewarded.show(l)
 
 func show_bonus_offer(tag: String) -> void:
@@ -219,6 +226,7 @@ func show_bonus_offer(tag: String) -> void:
 	var l := OnUserEarnedRewardListener.new()
 	l.on_user_earned_reward = func(_item): _earned = true
 	showing_fullscreen = true
+	_set_banner_suppressed(true)
 	_rewarded_inter.show(l)
 
 func _finish_reward() -> void:
@@ -235,9 +243,12 @@ func _finish_reward() -> void:
 ## Interstitial between shifts, obeying pacing rules. Returns true if shown.
 func maybe_interstitial(level_just_played: int) -> bool:
 	if level_just_played < GameConfig.NO_INTERSTITIAL_BEFORE_LEVEL:
-		_log("interstitial skipped: early level")
+		_log("interstitial skipped: level 1")
 		return false
-	if now_s() - last_fullscreen_time < GameConfig.INTERSTITIAL_GAP_SEC:
+	if now_s() - last_rewarded_time < GameConfig.REWARDED_GRACE_SEC:
+		_log("interstitial skipped: right after rewarded")
+		return false
+	if GameConfig.INTERSTITIAL_GAP_SEC > 0.0 and now_s() - last_fullscreen_time < GameConfig.INTERSTITIAL_GAP_SEC:
 		_log("interstitial skipped: cooldown")
 		return false
 	if not real:
@@ -248,15 +259,30 @@ func maybe_interstitial(level_just_played: int) -> bool:
 		_load_interstitial()
 		return false
 	showing_fullscreen = true
+	_set_banner_suppressed(true)
 	_interstitial.show()
 	return true
 
 func note_rewarded_shown() -> void:
 	last_fullscreen_time = now_s()
+	last_rewarded_time = now_s()
 
 # ---- banner (menus / level map only) ----
+func _set_banner_suppressed(suppressed: bool) -> void:
+	if suppressed:
+		banner_visible_now = false
+		if real and _banner != null:
+			_banner.hide()
+	else:
+		if _banner_wanted:
+			show_banner(true)
+
 func show_banner(on: bool) -> void:
 	_banner_wanted = on
+	if showing_fullscreen and on:
+		banner_visible_now = false
+		return
+	banner_visible_now = on
 	if not real:
 		_log("banner:" + ("on" if on else "off"))
 		return
@@ -328,5 +354,6 @@ func on_foreground() -> bool:
 		_load_app_open()
 		return false
 	showing_fullscreen = true
+	_set_banner_suppressed(true)
 	_app_open.show()
 	return true

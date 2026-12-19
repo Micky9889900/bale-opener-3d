@@ -89,14 +89,14 @@ static func level_config(level: int) -> Dictionary:
 	var L := clampi(level, 1, 999)
 	var boss := is_boss(L)
 	var slots := mini(4 + L / 9, 7)
-	var t := 150.0 + minf(L, 35) * 3.0
-	var quota := 260.0 + 48.0 * (L - 1) + 9.0 * pow(maxf(L - 20, 0), 1.25)
+	var t := 65.0 + minf(L, 30) * 1.0
+	var quota := 210.0 + 42.0 * (L - 1) + 8.0 * pow(maxf(L - 20, 0), 1.25)
 	if L == 1:
-		quota = 150.0
-		t = 600.0
+		quota = 140.0
+		t = 120.0
 	if boss:
-		quota *= 1.3
-		t += 30.0
+		quota *= 1.25
+		t += 15.0
 	var b0 := 400.0 + minf(L, 40) * 4.0
 	var b1 := 1000.0 + minf(L, 40) * 2.0
 	var names := ["Training", "Morning", "Day", "Rush", "Late", "Night", "Double", "Overtime", "Express", "Holiday"]
@@ -445,7 +445,7 @@ const LOCATIONS := [
 		"desc": "Separate warehouse building, rain & night shifts, bigger supplier trucks.",
 		"bonus": "8-Bale Trucks · Weather Bonus",
 		"unlock_lvl": 3,
-		"cost": 3500,
+		"cost": 0,
 		"col": "38a169",
 		"payout_mult": 1.25,
 		"combo_mult": 1.0,
@@ -460,8 +460,8 @@ const LOCATIONS := [
 		"short": "PORT DOCK",
 		"desc": "Cotton containers from Brazil & USA unloaded by rail & gantry crane.",
 		"bonus": "+45% Huge Container Orders",
-		"unlock_lvl": 8,
-		"cost": 22000,
+		"unlock_lvl": 5,
+		"cost": 0,
 		"col": "0099b8",
 		"payout_mult": 1.45,
 		"combo_mult": 1.1,
@@ -476,8 +476,8 @@ const LOCATIONS := [
 		"short": "FIONORTE",
 		"desc": "High-stakes showdown mill. Beat Rui and win rival yarn contracts back!",
 		"bonus": "+60% Showdown · 1.35x Fever",
-		"unlock_lvl": 15,
-		"cost": 75000,
+		"unlock_lvl": 9,
+		"cost": 0,
 		"col": "d83a2e",
 		"payout_mult": 1.60,
 		"combo_mult": 1.2,
@@ -781,3 +781,24 @@ static func weekly_lb_reward(rank_1based: int) -> Dictionary:
 	if rank_1based <= 6:
 		return {"gems": 8, "coins": 1000}
 	return {"gems": 3, "coins": 400}
+
+# ---------- v2.7: Automatic Location Rotation every 2 levels (8 distinct mill stages) ----------
+const LEVEL_STAGES := [
+	{"id": "fabrica_day", "base": "fabrica", "variant": "day", "sky": 0, "name": "Inside the Fabrica", "sub": "Morning Shift · Bale Opening Hall", "music": "loc_fabrica", "col": "2f80ed"},
+	{"id": "outside_rain", "base": "outside", "variant": "rain", "sky": 2, "name": "Rainy Outside Yard", "sub": "Stormy Loading Bay · 8-Bale Trucks", "music": "loc_outside", "col": "38a169"},
+	{"id": "port_sunset", "base": "port", "variant": "sunset", "sky": 1, "name": "Sunset Port Dock", "sub": "Golden Hour Container Terminal", "music": "loc_port", "col": "f97316"},
+	{"id": "carding_hall", "base": "fabrica", "variant": "carding", "sky": 0, "name": "Carding & Blowroom Hall", "sub": "High-Speed Steel Carding Rollers", "music": "loc_fabrica_hi", "col": "0ea5e9"},
+	{"id": "fionorte_night", "base": "fionorte", "variant": "night", "sky": 2, "name": "FioNorte Night Shift", "sub": "Floodlit Rival Mill Showdown", "music": "loc_fionorte", "col": "d83a2e"},
+	{"id": "christmas_mill", "base": "outside", "variant": "christmas", "sky": 3, "name": "Winter Christmas Mill", "sub": "Snowy Yard · Holiday Yarn Rush", "music": "loc_outside", "col": "22c55e"},
+	{"id": "spinning_hall", "base": "fabrica", "variant": "spinning", "sky": 1, "name": "Ring Spinning Hall", "sub": "Sunset Looms & Cone Shipping Line", "music": "loc_fabrica_hi", "col": "a855f7"},
+	{"id": "port_night", "base": "port", "variant": "night", "sky": 2, "name": "Night Shift Rail Dock", "sub": "Midnight Export Cranes & Containers", "music": "loc_port", "col": "0099b8"},
+]
+
+static func stage_index_for_level(level: int) -> int:
+	return ((maxi(1, level) - 1) / 2) % LEVEL_STAGES.size()
+
+static func stage_for_level(level: int) -> Dictionary:
+	return LEVEL_STAGES[stage_index_for_level(level)]
+
+static func is_new_location_level(level: int) -> bool:
+	return level > 1 and (level - 1) % 2 == 0

@@ -1,3 +1,9 @@
+## What's New in v2.7
+- **2:30 Wait Eliminated:** Cut the 150s+ (2:30-4:15) shift timer down to 65-95s (120s on Shift 1), added a free one-tap **QUOTA HIT! FINISH SHIFT** button as soon as 100% quota is reached (with speed bonus), cut item-ad cooldown from 90s to 5s, cut 2P Versus timer from 90s to 45s, and sped up ad preloads from 30-60s to 10s.
+- **New Location Every 2 Levels:** Automatic rotation across 8 distinct mill environments with NEW LOCATION! fanfare, unique lighting/sky/weather/props, and matching music (Fabrica Day, Rainy Outside Yard, Sunset Port Dock, Carding & Blowroom Hall, FioNorte Night Shift, Winter Christmas Mill, Ring Spinning Hall, Night Shift Rail Dock). Older locations stay freely revisitable.
+- **Interstitial Ad on Every Level Finish:** Policy-safe interstitial at the natural break after results (skips Level 1 for new players and skips for 12s after any rewarded ad), with immediate preload.
+- **Always-On Adaptive Banner:** Bottom adaptive banner visible across menus and gameplay (hidden only during fullscreen ads), with all HUD and home buttons lifted into a safe zone so nothing overlaps.
+
 ## What's New in v2.6
 - **Custom App Icon:** New forklift, tesoura scissors, exploding cotton bale & yarn cone launcher icon across all Android densities (mdpi-xxxhdpi), adaptive foreground/background safe-zone framing, and a custom Material You monochrome silhouette (replacing the Godot robot).
 - **Full Mill Chain:** Unlock Carding -> Drawing -> Roving -> Ring Spinning -> Yarn Cone Shipping for compounding coin multipliers.

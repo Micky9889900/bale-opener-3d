@@ -188,7 +188,7 @@ func _build_home() -> void:
 	row2.alignment = BoxContainer.ALIGNMENT_CENTER
 	row2.add_theme_constant_override("separation", 10)
 	home.add_child(row2)
-	UI.place(row2, Control.PRESET_CENTER_TOP, Vector2(0, 618), Vector2(1060, 52))
+	UI.place(row2, Control.PRESET_CENTER_TOP, Vector2(0, 590), Vector2(1060, 50))
 	UI.button(row2, "MILL CHAIN", Color("0284c7"), func() -> void: open_mill_chain(), 17, Vector2(158, 50))
 	UI.button(row2, "YARN BOOK", Color("7c3aed"), func() -> void: open_yarn_book(0), 17, Vector2(158, 50))
 	UI.button(row2, "EVENT", Color("dc2626"), func() -> void: open_weekly_event(), 17, Vector2(138, 50))
@@ -230,7 +230,7 @@ func show_screen(s: String) -> void:
 		refresh_map()
 	if s == "shop":
 		refresh_shop()
-	game.ads.show_banner(s == "home" or s == "map")
+	game.ads.show_banner(true)
 	game.ads.show_native(s == "shop")
 	game.juice.coin_target = coin_target()
 	game.juice.gem_target = gem_target()
@@ -242,7 +242,7 @@ func hide_all() -> void:
 	shop.visible = false
 	topbar.visible = false
 	clear_modal()
-	game.ads.show_banner(false)
+	game.ads.show_banner(true)
 	game.ads.show_native(false)
 
 # =============================================================== modal helpers
@@ -1998,7 +1998,7 @@ func open_locations() -> void:
 	var ulv := int(save.d["unlocked"])
 	for ld in Econ.LOCATIONS:
 		var lid := String(ld["id"])
-		var owned := save.has_location(lid)
+		var owned := true
 		var is_cur := cur_loc == lid
 		var card := UI.panel(grid, Color(String(ld["col"])).darkened(0.55 if not is_cur else 0.35), 18)
 		card.custom_minimum_size = Vector2(490, 210)
@@ -2029,7 +2029,7 @@ func open_locations() -> void:
 				close_modal(); game.start_level(int(save.d["unlocked"])), 20, Vector2(230, 48))
 		elif owned:
 			UI.button(btns, "SELECT LOCATION", Color("2f80ed"), func() -> void:
-				save.set_location(lid); save.save_game(); refresh_home(); open_locations(); toast("Location: " + String(ld["name"])), 20, Vector2(230, 48))
+				save.set_location(lid); game.manual_loc_override = lid; save.save_game(); refresh_home(); open_locations(); toast("Location: " + String(ld["name"])), 20, Vector2(230, 48))
 		else:
 			var cost := int(ld["cost"])
 			var req_lv := int(ld["unlock_lvl"])

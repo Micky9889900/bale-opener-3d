@@ -7,7 +7,7 @@ const LOGO_TOP := "YARNTOWN"
 const LOGO_SUB := "TEXTILE TYCOON"
 const LAUNCHER_LABEL := "Yarntown"   # also set package/name in export_presets.cfg + application/config/name
 const STUDIO := "FrostCore Games"
-const VERSION := "2.6"
+const VERSION := "2.7"
 
 # --- AdMob (Google TEST IDs). Replace with Hamza's real IDs before Play release. ---
 # The App ID lives in project.godot: admob/general/android/app_id
@@ -20,8 +20,9 @@ const AD_NATIVE := "ca-app-pub-3940256099942544/2247696110"
 const AD_APP_OPEN := "ca-app-pub-3940256099942544/9257395921"
 
 # --- ad pacing rules ---
-const INTERSTITIAL_GAP_SEC := 60.0
-const NO_INTERSTITIAL_BEFORE_LEVEL := 3     # none after shifts 1 and 2
+const INTERSTITIAL_GAP_SEC := 0.0
+const REWARDED_GRACE_SEC := 12.0           # never show interstitial right after a rewarded ad
+const NO_INTERSTITIAL_BEFORE_LEVEL := 2     # skip level 1 for new players; show from level 2+
 const APP_OPEN_MIN_BG_SEC := 3.0
 const APP_OPEN_GAP_SEC := 240.0
 const BONUS_OFFER_EVERY := 3               # rewarded interstitial offer every N shifts

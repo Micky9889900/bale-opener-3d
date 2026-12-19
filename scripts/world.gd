@@ -2,6 +2,7 @@ class_name World
 extends Node3D
 const COFFEE_POS := Vector3(-11.0, 0.0, 8.8)
 var loc_id := "fabrica"
+var loc_variant := "day"
 var rain_nodes: Array[Node3D] = []
 var coffee_steam: Array[Node3D] = []
 var main_sun: DirectionalLight3D = null
@@ -32,8 +33,9 @@ var fabric := 0                 # v2.2 fabric line index (Econ.FABRICS)
 var dust: Array[CPUParticles3D] = []
 var warehouse: Warehouse
 
-func build(sky: int, outfit: Dictionary = {}, loc := "fabrica") -> void:
+func build(sky: int, outfit: Dictionary = {}, loc := "fabrica", variant := "day") -> void:
 	loc_id = loc
+	loc_variant = variant
 	theme = sky
 	if outfit.has("vest"):
 		vest_col = Color(String(outfit["vest"]))
@@ -51,6 +53,8 @@ func build(sky: int, outfit: Dictionary = {}, loc := "fabrica") -> void:
 	_clouds()
 	_walls()
 	_weather()
+	_build_location_yard()
+	_build_coffee_corner()
 
 func _environment(sky: int) -> void:
 	var we := WorldEnvironment.new()
@@ -766,19 +770,52 @@ func _weather() -> void:
 
 func _build_location_yard() -> void:
 	if loc_id == "outside":
-		# Rain streaks + moody night yard lamps
-		var rmat := U.mat(Color(0.72, 0.86, 1.0, 0.55), 0.2)
-		for i in 45:
-			var drop := U.add_box(self, Vector3(0.03, 0.75, 0.03), Vector3(randf_range(-28.0, 14.0), randf_range(1.0, 14.0), randf_range(-10.0, 12.0)), rmat)
-			rain_nodes.append(drop)
+		if loc_variant == "christmas":
+			# Winter Christmas Mill: festive string lights, red/gold holiday banner & glowing trees
+			for i in 9:
+				var col := Color("ff3b30") if i % 3 == 0 else (Color("22c55e") if i % 3 == 1 else Color("ffd21a"))
+				U.add_box(self, Vector3(0.45, 0.45, 0.45), Vector3(-12.0 + i * 3.0, 5.2, -8.4), U.mat(col, 0.2, 0.1, 2.2))
+			U.add_box(self, Vector3(14.0, 0.35, 0.25), Vector3(1.0, 5.6, -8.4), U.mat(Color("dc2626"), 0.3, 0.1, 1.1))
+			for px in [-14.0, 14.5]:
+				U.add_box(self, Vector3(0.5, 1.4, 0.5), Vector3(px, 0.7, 9.5), U.mat(Color("78350f"), 0.8))
+				U.add_box(self, Vector3(2.2, 2.6, 2.2), Vector3(px, 2.5, 9.5), U.mat(Color("15803d"), 0.7))
+				U.add_box(self, Vector3(0.45, 0.45, 0.45), Vector3(px, 4.0, 9.5), U.mat(Color("ffd21a"), 0.2, 0.2, 2.2))
+		else:
+			# Rainy Outside Yard: rain streaks + moody yard floodlights
+			var rmat := U.mat(Color(0.72, 0.86, 1.0, 0.55), 0.2)
+			for i in 55:
+				var drop := U.add_box(self, Vector3(0.03, 0.85, 0.03), Vector3(randf_range(-28.0, 14.0), randf_range(1.0, 14.0), randf_range(-10.0, 12.0)), rmat)
+				rain_nodes.append(drop)
+			for lx in [-8.0, 4.0]:
+				U.add_box(self, Vector3(0.25, 6.0, 0.25), Vector3(lx, 3.0, 11.2), U.mat(Color("475569"), 0.5, 0.5))
+				U.add_box(self, Vector3(1.4, 0.35, 0.5), Vector3(lx, 6.0, 11.0), U.mat(Color("bae6fd"), 0.1, 0.1, 2.0))
 	elif loc_id == "port":
 		# Coastal water dock edge + port crane containers on south/west
-		U.add_box(self, Vector3(80.0, 0.15, 22.0), Vector3(-10.0, -0.35, 22.0), U.mat(Color("1668a8"), 0.2, 0.35))
+		var water_col := Color("0f3b66") if loc_variant == "night" else Color("1668a8")
+		U.add_box(self, Vector3(80.0, 0.15, 22.0), Vector3(-10.0, -0.35, 22.0), U.mat(water_col, 0.2, 0.35))
 		U.add_box(self, Vector3(5.8, 2.6, 2.5), Vector3(11.5, 1.3, 9.5), U.mat(Color("1f6fb2"), 0.45, 0.3))
 		U.add_box(self, Vector3(5.8, 2.6, 2.5), Vector3(11.5, 3.9, 9.5), U.mat(Color("d97706"), 0.45, 0.3))
+		if loc_variant == "night":
+			# Glowing night port crane gantry beacons
+			for bx in [-4.0, 8.0, 14.0]:
+				U.add_box(self, Vector3(0.6, 0.6, 0.6), Vector3(bx, 6.5, 10.5), U.mat(Color("38bdf8"), 0.1, 0.1, 2.4))
+		else:
+			# Sunset port orange gantry beam
+			U.add_box(self, Vector3(16.0, 0.45, 0.5), Vector3(6.0, 6.4, 10.5), U.mat(Color("f97316"), 0.4, 0.3, 0.6))
 	elif loc_id == "fionorte":
-		# Rival mill crimson neon trim on factory facade
-		U.add_box(self, Vector3(18.0, 0.28, 0.28), Vector3(2.0, 4.9, -8.5), U.mat(Color("ff3b30"), 0.2, 0.1, 1.8))
+		# Rival mill crimson neon trim + floodlight towers on factory facade
+		U.add_box(self, Vector3(18.0, 0.32, 0.32), Vector3(2.0, 4.9, -8.5), U.mat(Color("ff3b30"), 0.2, 0.1, 2.0))
+		U.add_box(self, Vector3(18.0, 0.18, 0.18), Vector3(2.0, 3.8, -8.5), U.mat(Color("facc15"), 0.2, 0.1, 1.5))
+	elif loc_variant == "carding":
+		# Carding & Blowroom Hall: steel overhead suction ducts & cyan LED strip
+		U.add_box(self, Vector3(22.0, 0.55, 0.75), Vector3(2.0, 5.8, -8.3), U.mat(Color("94a3b8"), 0.3, 0.75))
+		U.add_box(self, Vector3(20.0, 0.22, 0.22), Vector3(2.0, 5.1, -8.4), U.mat(Color("38bdf8"), 0.15, 0.1, 2.0))
+	elif loc_variant == "spinning":
+		# Ring Spinning Hall: colorful yarn cone display rack & warm purple/gold accent
+		U.add_box(self, Vector3(18.0, 0.26, 0.26), Vector3(2.0, 5.0, -8.4), U.mat(Color("c084fc"), 0.2, 0.1, 1.8))
+		var cone_cols := [Color("ec4899"), Color("f59e0b"), Color("06b6d4"), Color("22c55e"), Color("a855f7")]
+		for i in 5:
+			U.add_box(self, Vector3(0.55, 1.15, 0.55), Vector3(9.0 + i * 1.1, 0.65, 9.8), U.mat(cone_cols[i], 0.45, 0.1, 0.3))
 
 func set_blackout(on: bool) -> void:
 	if sun != null and is_instance_valid(sun):

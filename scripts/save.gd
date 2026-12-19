@@ -440,7 +440,7 @@ func set_player_name(raw: String) -> void:
 
 # ---------- v2.4: locations, ad caps/cooldowns, career rank, weekly goals & collections ----------
 const MAX_ADS_PER_ITEM_DAY := 2
-const AD_ITEM_COOLDOWN_SEC := 90
+const AD_ITEM_COOLDOWN_SEC := 5
 
 func location() -> String:
 	return String(d.get("location", "fabrica"))

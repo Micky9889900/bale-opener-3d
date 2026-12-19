@@ -78,6 +78,8 @@ var wh_tut_step := -1
 var _stockout_warned := false
 var auto_cut_t := 0.0
 var trial_loc := ""
+var manual_loc_override := ""
+var last_stage_id := ""
 var fever_pct := 0.0
 var fever_t := 0.0
 var fever_extended := false
@@ -245,7 +247,13 @@ func _demo_cfg() -> Dictionary:
 	return c
 
 func _theme_sky() -> int:
-	return int(Econ.find_item(Econ.THEMES, String(save.d["equip"]["theme"]))["sky"])
+	var th_id := String(save.d["equip"]["theme"])
+	var th_sky := int(Econ.find_item(Econ.THEMES, th_id)["sky"])
+	if th_id != "day" and th_id != "default" and th_sky > 0:
+		return th_sky
+	if state == "play" or level > 0:
+		return int(active_stage().get("sky", 0))
+	return th_sky
 
 func _outfit() -> Dictionary:
 	return Econ.find_item(Econ.OUTFITS, String(save.d["equip"]["outfit"]))
@@ -276,7 +284,7 @@ func _build_scene(c: Dictionary, demo := false, new_station := -1) -> void:
 	world.truck_upg = save.upg("truck")
 	world.fabric = int(c.get("fabric", 0))
 	game_root.add_child(world)
-	world.build(_theme_sky(), _outfit(), active_location())
+	world.build(_theme_sky(), _outfit(), active_location(), String(active_stage().get("variant", "day")))
 	world.build_warehouse(int(c.get("level", 1)), save.d.get("wh_stock", {}))
 	opener = Opener.new()
 	opener.game = self
@@ -485,6 +493,11 @@ func _start_level_real(lv: int, opts: Dictionary = {}) -> void:
 	if cfg["tutorial"]:
 		tut_step = 0
 		juice.banner("WELCOME TO YARNTOWN!", "Your first day at the mill", Color("ffd21a"), 1.6)
+	elif Econ.is_new_location_level(level) and manual_loc_override == "" and not special:
+		var stg_now: Dictionary = active_stage()
+		juice.banner("NEW LOCATION! " + String(stg_now["name"]).to_upper(), String(stg_now["sub"]), Color(String(stg_now["col"])).lightened(0.25), 2.0)
+		juice.confetti(Vector2(640, 260), 40)
+		sfx.play("win")
 	elif cfg["boss"]:
 		juice.banner("BOSS SHIFT!", String(cfg["name"]) + " - double chaos!", Color("ff5a4a"), 1.8)
 		sfx.play("horn")
@@ -1822,7 +1835,7 @@ func after_results(action: String) -> void:
 			"shop":
 				show_meta_screen("shop")
 	var played := int(save.d["shifts_played"])
-	var shown := ads.maybe_interstitial(played)
+	var shown := ads.maybe_interstitial(level)
 	if shown and ads.real:
 		meta.clear_modal()
 		await ads.fullscreen_closed
@@ -1851,7 +1864,7 @@ func start_versus() -> void:
 	_build_scene(cfg)
 	opener.running = false
 	vs_score = [0, 0]
-	time_left = 90.0
+	time_left = 45.0
 	run_time = 0.0
 	vs_restock_t = 0.0
 	forklift.player = 0
@@ -1873,7 +1886,7 @@ func start_versus() -> void:
 	state = "versus"
 	hud.set_mode("versus")
 	sfx.set_music("game")
-	juice.banner("VERSUS!", "Most bales on the line in 90 s wins", Color("ffd21a"), 1.6)
+	juice.banner("VERSUS!", "Most bales on the line in 45 s wins", Color("ffd21a"), 1.6)
 	sfx.play("horn")
 
 func _make_versus_views() -> void:
@@ -2224,6 +2237,43 @@ func _run_shot() -> void:
 			await _frames(5)
 			meta.open_bph_leaderboard()
 			await _frames(10)
+		"v27newloc":
+			_rich_save()
+			manual_loc_override = ""
+			trial_loc = ""
+			_start_level_real(3)
+			await _frames(18)
+		"v27rain":
+			_rich_save()
+			manual_loc_override = ""
+			trial_loc = ""
+			_start_level_real(4)
+			kg = float(cfg["quota"]) * 1.05
+			await _frames(18)
+		"v27port":
+			_rich_save()
+			manual_loc_override = ""
+			trial_loc = ""
+			_start_level_real(5)
+			await _frames(18)
+		"v27carding":
+			_rich_save()
+			manual_loc_override = ""
+			trial_loc = ""
+			_start_level_real(7)
+			await _frames(18)
+		"v27xmas":
+			_rich_save()
+			manual_loc_override = ""
+			trial_loc = ""
+			_start_level_real(11)
+			await _frames(18)
+		"v27spin":
+			_rich_save()
+			manual_loc_override = ""
+			trial_loc = ""
+			_start_level_real(13)
+			await _frames(18)
 		"v26missions":
 			_rich_save()
 			meta.show_screen("home")
@@ -2248,6 +2298,7 @@ func _run_shot() -> void:
 		"v25combo":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(11)
@@ -2262,6 +2313,7 @@ func _run_shot() -> void:
 		"v25poof":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(11)
@@ -2277,6 +2329,7 @@ func _run_shot() -> void:
 		"v25contam":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(11)
@@ -2292,6 +2345,7 @@ func _run_shot() -> void:
 		"v25skipbph":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(11)
@@ -2306,6 +2360,7 @@ func _run_shot() -> void:
 		"v24coffee":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(11)
@@ -2318,6 +2373,7 @@ func _run_shot() -> void:
 		"v24coffeetalk":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			save.d["orders_done"] = 12
@@ -2342,6 +2398,7 @@ func _run_shot() -> void:
 		"v24fabrica":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(11)
@@ -2354,6 +2411,7 @@ func _run_shot() -> void:
 			_rich_save()
 			save.unlock_location("port")
 			save.set_location("port")
+			manual_loc_override = "port"
 			save.d["stations_seen"] = 10
 			_start_level_real(16)
 			await _frames(8)
@@ -2368,6 +2426,7 @@ func _run_shot() -> void:
 			_rich_save()
 			save.unlock_location("fionorte")
 			save.set_location("fionorte")
+			manual_loc_override = "fionorte"
 			save.d["stations_seen"] = 10
 			_start_level_real(25)
 			await _frames(10)
@@ -2378,6 +2437,7 @@ func _run_shot() -> void:
 		"v24sidejob":
 			_rich_save()
 			save.set_location("outside")
+			manual_loc_override = "outside"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			save.d["wh_stock"] = {"cotton": 3, "polyester": 0, "viscose": 3, "recycled": 3, "lyocell": 3, "elastane": 3}
@@ -2390,6 +2450,7 @@ func _run_shot() -> void:
 		"v24fever":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(12)
@@ -2402,6 +2463,7 @@ func _run_shot() -> void:
 		"v24emerg":
 			_rich_save()
 			save.set_location("fabrica")
+			manual_loc_override = "fabrica"
 			save.d["stations_seen"] = 10
 			save.d["fabrics_seen"] = 10
 			_start_level_real(14)
@@ -2765,9 +2827,12 @@ func _run_autotest() -> void:
 	ads.reward_granted.disconnect(cb)
 	ads.reward_failed.disconnect(cbf)
 	ads.last_fullscreen_time = -1000.0
-	_ok(not ads.maybe_interstitial(1) and not ads.maybe_interstitial(2), "no interstitial in first 2 shifts")
+	ads.last_rewarded_time = -1000.0
+	_ok(not ads.maybe_interstitial(1), "no interstitial on shift 1")
+	_ok(ads.maybe_interstitial(2), "interstitial after shift 2")
 	_ok(ads.maybe_interstitial(3), "interstitial after shift 3")
-	_ok(not ads.maybe_interstitial(4), "interstitial 60 s cooldown")
+	ads.note_rewarded_shown()
+	_ok(not ads.maybe_interstitial(4), "rewarded grace blocks immediate interstitial")
 	ads.launches = 1
 	ads._bg_since = ads.now_s() - 10.0
 	ads._in_bg = true
@@ -2999,6 +3064,7 @@ func _run_autotest() -> void:
 	await _test_v24()
 	await _test_v25()
 	await _test_v26()
+	await _test_v27()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -4552,8 +4618,36 @@ func _test_v23() -> void:
 
 
 # ================================================================ v2.4: Locations, Zero-Wait, Music, Fever, Emergencies, Golden Bale
+func active_stage(lv := -1) -> Dictionary:
+	var use_lv := level if lv < 1 else lv
+	if use_lv < 1:
+		use_lv = int(save.d.get("unlocked", 1))
+	if trial_loc != "":
+		for st in Econ.LEVEL_STAGES:
+			if String(st["base"]) == trial_loc:
+				return st
+	if manual_loc_override != "":
+		for st in Econ.LEVEL_STAGES:
+			if String(st["base"]) == manual_loc_override:
+				return st
+	return Econ.stage_for_level(use_lv)
+
 func active_location() -> String:
-	return trial_loc if trial_loc != "" else save.location()
+	if trial_loc != "":
+		return trial_loc
+	if manual_loc_override != "":
+		return manual_loc_override
+	return String(active_stage().get("base", "fabrica"))
+
+func early_finish_shift() -> void:
+	if state != "play":
+		return
+	if kg < float(cfg.get("quota", 0.0)):
+		return
+	var speed_bonus := int(round(maxf(0.0, time_left) * 2.5))
+	if speed_bonus > 0:
+		save.add_coins(speed_bonus)
+	_end_shift()
 
 func start_location_trial(lid: String) -> void:
 	trial_loc = lid
@@ -4564,6 +4658,8 @@ func _update_music() -> void:
 	if state != "play":
 		return
 	var track := Sfx.music_for_context(active_location(), level, bool(cfg.get("boss", false)), rush_t > 0.0, fever_t > 0.0)
+	if fever_t <= 0.0 and rush_t <= 0.0 and not bool(cfg.get("boss", false)):
+		track = String(active_stage().get("music", track))
 	sfx.set_music(track)
 
 func next_order_preview() -> String:
@@ -4816,6 +4912,7 @@ func _test_v24() -> void:
 	# 3. Side job immediately triggers truck arrival + Chief auto-reorder
 	save.unlock_location("port")
 	save.set_location("port")
+	manual_loc_override = "port"
 	trial_loc = ""
 	_start_level_real(11)
 	await _frames(4)
@@ -5227,3 +5324,45 @@ func _test_v26() -> void:
 	sfx.set_combo_intensity(5)
 	_ok(sfx._combo_level == 5, "adaptive combo intensity tracks multiplier")
 	sfx.set_combo_intensity(0)
+
+func _test_v27() -> void:
+	print("[v2.7 wait cuts + 2-level location rotation + interstitial every level + always-on banner]")
+	var c2 := Econ.level_config(2)
+	var c10 := Econ.level_config(10)
+	_ok(float(c2["time"]) <= 70.0, "shift 2 time cut far below 2:30 (got %.0fs)" % float(c2["time"]))
+	_ok(float(c10["time"]) <= 95.0, "boss shift 10 time cut far below 2:30 (got %.0fs)" % float(c10["time"]))
+	_ok(Save.AD_ITEM_COOLDOWN_SEC <= 5, "item ad cooldown cut from 90s to <=5s")
+	manual_loc_override = ""
+	trial_loc = ""
+	_start_level_real(2)
+	kg = float(cfg["quota"]) + 5.0
+	var c_before := save.coins()
+	early_finish_shift()
+	_ok(state == "results" and save.coins() >= c_before, "early_finish_shift ends shift immediately at 100% quota with speed bonus")
+	_ok(Econ.LEVEL_STAGES.size() == 8, "8 distinct mill location stages defined")
+	_ok(String(Econ.stage_for_level(1)["id"]) == "fabrica_day" and String(Econ.stage_for_level(2)["id"]) == "fabrica_day", "levels 1-2: Fabrica Day")
+	_ok(String(Econ.stage_for_level(3)["id"]) == "outside_rain" and String(Econ.stage_for_level(4)["id"]) == "outside_rain", "levels 3-4: Rainy Yard")
+	_ok(String(Econ.stage_for_level(5)["id"]) == "port_sunset", "levels 5-6: Sunset Port Dock")
+	_ok(String(Econ.stage_for_level(7)["id"]) == "carding_hall", "levels 7-8: Carding & Blowroom Hall")
+	_ok(String(Econ.stage_for_level(9)["id"]) == "fionorte_night", "levels 9-10: FioNorte Night Shift")
+	_ok(String(Econ.stage_for_level(11)["id"]) == "christmas_mill", "levels 11-12: Winter Christmas Mill")
+	_ok(String(Econ.stage_for_level(13)["id"]) == "spinning_hall", "levels 13-14: Ring Spinning Hall")
+	_ok(String(Econ.stage_for_level(15)["id"]) == "port_night", "levels 15-16: Night Shift Rail Dock")
+	_ok(Econ.is_new_location_level(3) and Econ.is_new_location_level(5) and not Econ.is_new_location_level(2) and not Econ.is_new_location_level(4), "NEW LOCATION fanfare triggers on every odd level >= 3")
+	ads.last_rewarded_time = -999.0
+	ads.last_fullscreen_time = -999.0
+	_ok(not ads.maybe_interstitial(1), "interstitial skipped on level 1 for new players")
+	_ok(ads.maybe_interstitial(2), "interstitial triggers on level 2 finish")
+	_ok(ads.maybe_interstitial(3), "interstitial triggers on level 3 finish (every level)")
+	ads.note_rewarded_shown()
+	_ok(not ads.maybe_interstitial(4), "interstitial skipped right after rewarded ad (AdMob policy)")
+	ads.show_banner(true)
+	_start_level_real(5)
+	_ok(ads.banner_visible_now, "adaptive banner stays visible during gameplay")
+	_ok(hud.b_cut.offset_bottom <= -hud.BANNER_SAFE_PX, "bottom HUD buttons sit clear above adaptive banner")
+	meta.show_screen("home")
+	_ok(ads.banner_visible_now, "adaptive banner stays visible on home screen")
+	ads._set_banner_suppressed(true)
+	_ok(not ads.banner_visible_now, "adaptive banner hides while fullscreen ad is showing")
+	ads._set_banner_suppressed(false)
+	_ok(ads.banner_visible_now, "adaptive banner restores after fullscreen ad closes")

@@ -1,5 +1,6 @@
 class_name Hud
 extends CanvasLayer
+const BANNER_SAFE_PX := 58.0
 
 class StarRow extends Control:
 	var count := 3
@@ -171,6 +172,7 @@ var bph_lbl: Label
 var feed_streak_lbl: Label
 var grade_lbl: Label
 var gem_skip_btn: Button
+var finish_shift_btn: Button
 var font: Font
 var root: Control
 var play_ui: Control
@@ -550,10 +552,11 @@ func _place(c: Control, anchor: int, pos: Vector2, sz: Vector2) -> void:
 	c.anchor_right = ax
 	c.anchor_top = ay
 	c.anchor_bottom = ay
+	var y_off := -BANNER_SAFE_PX if ay >= 0.99 else 0.0
 	c.offset_left = pos.x
-	c.offset_top = pos.y
+	c.offset_top = pos.y + y_off
 	c.offset_right = pos.x + sz.x
-	c.offset_bottom = pos.y + sz.y
+	c.offset_bottom = pos.y + sz.y + y_off
 
 func _tb(parent: Control, text: String, icon: String, col: Color, anchor: int, pos: Vector2, sz: Vector2) -> TButton:
 	var b := TButton.new()
@@ -1060,6 +1063,15 @@ func _build_v24() -> void:
 	# Side-job button while camion is on the way (finishing makes truck arrive immediately!)
 	side_job_btn = UI.button(play_ui, "SIDE JOB -> TRUCK!", Color("0ea5e9"), func() -> void: game.start_camion_side_job(), 18, Vector2(270, 56))
 	_place(side_job_btn, Control.PRESET_CENTER_BOTTOM, Vector2(-135, -158), Vector2(270, 56))
+	finish_shift_btn = Button.new()
+	finish_shift_btn.text = "QUOTA HIT! FINISH SHIFT"
+	finish_shift_btn.add_theme_font_size_override("font_size", 20)
+	finish_shift_btn.add_theme_color_override("font_color", Color("ffffff"))
+	finish_shift_btn.add_theme_stylebox_override("normal", _style(Color("16a34a"), 14))
+	finish_shift_btn.visible = false
+	finish_shift_btn.pressed.connect(func() -> void: game.early_finish_shift())
+	play_ui.add_child(finish_shift_btn)
+	_place(finish_shift_btn, Control.PRESET_CENTER_TOP, Vector2(-150, 126), Vector2(300, 48))
 	side_job_btn.visible = false
 
 
@@ -1145,9 +1157,12 @@ func _build_v24() -> void:
 
 func _update_v24(_delta: float) -> void:
 	if loc_pill != null:
-		var ldef := Econ.location_def(game.active_location())
+		var stg: Dictionary = game.active_stage()
 		var rk: Dictionary = Econ.CAREER_RANKS[game.save.career_rank_index()]
-		loc_pill.text = "%s · %s" % [String(ldef["short"]), String(rk["name"]).to_upper()]
+		loc_pill.text = "%s · %s" % [String(stg["name"]).to_upper(), String(rk["name"]).to_upper()]
+	if finish_shift_btn != null:
+		var q_hit: bool = game.state == "play" and game.kg >= float(game.cfg.get("quota", 999999.0))
+		finish_shift_btn.visible = q_hit
 	if pick_next != null:
 		var nx: String = game.next_order_preview()
 		pick_next.text = ("NEXT: " + nx) if nx != "" else ""
