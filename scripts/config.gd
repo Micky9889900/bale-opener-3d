@@ -11,11 +11,11 @@ const LOGO_TOP := "YARNTOWN"
 const LOGO_SUB := "TEXTILE TYCOON"
 const LAUNCHER_LABEL := "Yarntown"   # also set package/name in export_presets.cfg + application/config/name
 const STUDIO := "FrostCore Games"
-const VERSION := "2.7.1"
+const VERSION := "2.7.2"
 const PRIVACY_URL := "https://micky9889900.github.io/bale-opener-3d/privacy.html"
 
 # --- Release switch: set to false ONLY after filling all 6 PROD_AD_* IDs below ---
-const USE_TEST_ADS := true
+const USE_TEST_ADS := false
 
 # Google official Android TEST ad unit IDs (safe for dev/testing; never ship in Play release)
 const TEST_AD_BANNER := "ca-app-pub-3940256099942544/9214589741"
@@ -26,12 +26,12 @@ const TEST_AD_NATIVE := "ca-app-pub-3940256099942544/2247696110"
 const TEST_AD_APP_OPEN := "ca-app-pub-3940256099942544/9257395921"
 
 # Production AdMob ad unit IDs (replace before flipping USE_TEST_ADS := false)
-const PROD_AD_BANNER := "REPLACE_WITH_PROD_BANNER_ID"
-const PROD_AD_INTERSTITIAL := "REPLACE_WITH_PROD_INTERSTITIAL_ID"
-const PROD_AD_REWARDED := "REPLACE_WITH_PROD_REWARDED_ID"
-const PROD_AD_REWARDED_INTERSTITIAL := "REPLACE_WITH_PROD_REWARDED_INTER_ID"
-const PROD_AD_NATIVE := "REPLACE_WITH_PROD_NATIVE_ID"
-const PROD_AD_APP_OPEN := "REPLACE_WITH_PROD_APP_OPEN_ID"
+const PROD_AD_BANNER := "ca-app-pub-4164264064124693/2289134176"
+const PROD_AD_INTERSTITIAL := "ca-app-pub-4164264064124693/2240354096"
+const PROD_AD_REWARDED := "ca-app-pub-4164264064124693/5988027415"
+const PROD_AD_REWARDED_INTERSTITIAL := "ca-app-pub-4164264064124693/1944840622"
+const PROD_AD_NATIVE := "ca-app-pub-4164264064124693/1546898145"
+const PROD_AD_APP_OPEN := "ca-app-pub-4164264064124693/6719333778"
 
 const AD_BANNER := TEST_AD_BANNER if USE_TEST_ADS else PROD_AD_BANNER
 const AD_INTERSTITIAL := TEST_AD_INTERSTITIAL if USE_TEST_ADS else PROD_AD_INTERSTITIAL

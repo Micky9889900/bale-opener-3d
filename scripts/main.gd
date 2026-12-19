@@ -5371,3 +5371,4 @@ func _test_v27() -> void:
 	_ok(not GameConfig.is_valid_prod_id(GameConfig.TEST_AD_BANNER), "release guard rejects Google test banner ID")
 	_ok(not GameConfig.is_valid_prod_id("REPLACE_WITH_PROD_BANNER_ID"), "release guard rejects placeholder ID")
 	_ok(GameConfig.is_valid_prod_id("ca-app-pub-4164264064124693/1234567890"), "release guard accepts valid prod AdMob unit ID")
+	_ok(not GameConfig.USE_TEST_ADS and GameConfig.validate_release_ads(), "real AdMob unit IDs active, test ads off")
