@@ -252,6 +252,9 @@ const FORK_SKINS := [
 	{"id": "carbon", "name": "Carbon", "body": "33363d", "accent": "ff7a1a", "cost": {"ads": 10}},
 	{"id": "mint", "name": "Mint", "body": "3fd6b0", "accent": "17463b", "cost": {"gems": 140}},
 	{"id": "emerald", "name": "Emerald Export", "body": "10b981", "accent": "f6c21c", "cost": {"gems": 220}, "metal": true, "finish": "chrome"},
+	{"id": "brand_gold", "name": "Couture Gold (Event)", "body": "eab308", "accent": "111827", "cost": {"event": 120}, "metal": true, "finish": "gold"},
+	{"id": "solar_orange", "name": "Heatwave Chrome (Event)", "body": "f97316", "accent": "fef08a", "cost": {"event": 120}, "metal": true, "finish": "chrome"},
+	{"id": "xmas_red", "name": "Festive Mill (Event)", "body": "dc2626", "accent": "16a34a", "cost": {"event": 120}, "metal": true, "finish": "race"},
 ]
 const HORNS := [
 	{"id": "classic", "name": "Classic Beep", "sound": "horn_classic", "col": "f8b814", "cost": {}},
@@ -622,3 +625,159 @@ static func evaluate_raise(save_d: Dictionary, shift_safety: int) -> Dictionary:
 		var need := req_orders - orders
 		return {"ok": false, "reason": "orders", "who": "Sr. Armando", "line": "Not yet, kid — complete %d more yarn orders (%d/%d) and ask again." % [need, orders, req_orders], "goal_orders": req_orders}
 	return {"ok": true, "add_pct": 5, "new_pct": cur_pct + 5, "who": "Chief Fernanda", "line": "You've earned it! Permanent +5%% shift pay approved (now +%d%%)!" % (cur_pct + 5)}
+
+
+# ---------------------------------------------------------------- v2.6: Full Mill Chain, 42-Yarn Book, Prestige, Cliffhangers, Events & BPH Leaderboard
+const MILL_CHAIN := [
+	{"id": "opener", "name": "Bale Opener", "desc": "Plucks raw cotton & synthetic bales into tufts.", "unlock_lvl": 1, "cost": 0, "bonus": "Base Line"},
+	{"id": "carding", "name": "Carding Line", "desc": "Aligns fibres into clean sliver cans.", "unlock_lvl": 3, "cost": 6500, "bonus": "+15% Mill Payout"},
+	{"id": "drawing", "name": "Draw Frame", "desc": "Blends & doubles slivers for even yarn count.", "unlock_lvl": 7, "cost": 18000, "bonus": "+30% Mill Payout"},
+	{"id": "roving", "name": "Roving / Simplex", "desc": "Drafts sliver onto bobbins ready for spinning.", "unlock_lvl": 12, "cost": 45000, "bonus": "+45% Mill Payout"},
+	{"id": "ring", "name": "Ring Spinning Frame", "desc": "Twists high-strength Ne 20–60 ring yarn.", "unlock_lvl": 18, "cost": 110000, "bonus": "+65% Mill Payout"},
+	{"id": "cone_ship", "name": "Yarn Cone Shipping", "desc": "Auto-winds & exports finished yarn cones!", "unlock_lvl": 25, "cost": 260000, "bonus": "+90% Mill Payout"},
+]
+
+const YARN_SETS := [
+	{"id": "ring", "name": "Ring Cotton Classics", "gems": 25, "coins": 5000},
+	{"id": "compact", "name": "Compact & Combed", "gems": 30, "coins": 7500},
+	{"id": "denim", "name": "Rotor & Denim", "gems": 25, "coins": 6000},
+	{"id": "melange", "name": "Blends & Melange", "gems": 30, "coins": 7000},
+	{"id": "fancy", "name": "Specialty & Core-Spun", "gems": 35, "coins": 9000},
+	{"id": "eco", "name": "Eco & Technical", "gems": 40, "coins": 12000},
+]
+
+# 42 authentic real-world spinning-mill yarn types (6 sets x 7 yarns)
+const YARN_BOOK := [
+	# Set 1: Ring Cotton
+	{"id": "y_ne16", "set": "ring", "name": "Carded Ne 16", "rarity": "common", "min_chain": 0},
+	{"id": "y_ne20", "set": "ring", "name": "Ring Cotton Ne 20", "rarity": "common", "min_chain": 0},
+	{"id": "y_ne24", "set": "ring", "name": "Ring Cotton Ne 24", "rarity": "common", "min_chain": 0},
+	{"id": "y_ne30", "set": "ring", "name": "Ring Cotton Ne 30", "rarity": "common", "min_chain": 1},
+	{"id": "y_ne36", "set": "ring", "name": "Combed Ne 36", "rarity": "rare", "min_chain": 1},
+	{"id": "y_ne40", "set": "ring", "name": "Combed Ne 40", "rarity": "epic", "min_chain": 2},
+	{"id": "y_ne50", "set": "ring", "name": "Super-Combed Ne 50", "rarity": "legendary", "min_chain": 3},
+	# Set 2: Compact & Combed
+	{"id": "y_c30", "set": "compact", "name": "Compact Ne 30", "rarity": "common", "min_chain": 1},
+	{"id": "y_c40", "set": "compact", "name": "Compact Ne 40", "rarity": "rare", "min_chain": 1},
+	{"id": "y_c50", "set": "compact", "name": "Compact Ne 50", "rarity": "rare", "min_chain": 2},
+	{"id": "y_c60", "set": "compact", "name": "Compact Ne 60", "rarity": "epic", "min_chain": 3},
+	{"id": "y_c80", "set": "compact", "name": "ELS Compact Ne 80", "rarity": "legendary", "min_chain": 4},
+	{"id": "y_gassed", "set": "compact", "name": "Gassed Mercerized", "rarity": "epic", "min_chain": 3},
+	{"id": "y_siro", "set": "compact", "name": "Siro-Spun Ne 40/2", "rarity": "rare", "min_chain": 2},
+	# Set 3: Rotor & Denim
+	{"id": "y_oe6", "set": "denim", "name": "Open-End Ne 6", "rarity": "common", "min_chain": 0},
+	{"id": "y_oe7", "set": "denim", "name": "Denim Warp Ne 7", "rarity": "common", "min_chain": 0},
+	{"id": "y_oe10", "set": "denim", "name": "Rotor Ne 10", "rarity": "common", "min_chain": 1},
+	{"id": "y_d12", "set": "denim", "name": "Ring Denim Ne 12", "rarity": "rare", "min_chain": 1},
+	{"id": "y_ind16", "set": "denim", "name": "Indigo Rope Ne 16", "rarity": "rare", "min_chain": 2},
+	{"id": "y_oe20", "set": "denim", "name": "Rotor Ne 20", "rarity": "epic", "min_chain": 2},
+	{"id": "y_dcd", "set": "denim", "name": "Dual-Core Stretch Denim", "rarity": "legendary", "min_chain": 4},
+	# Set 4: Blends & Melange
+	{"id": "y_pc65", "set": "melange", "name": "PC 65/35 Ne 30", "rarity": "common", "min_chain": 0},
+	{"id": "y_pc50", "set": "melange", "name": "PC 50/50 Ne 24", "rarity": "common", "min_chain": 0},
+	{"id": "y_cvc", "set": "melange", "name": "CVC 60/40 Ne 30", "rarity": "rare", "min_chain": 1},
+	{"id": "y_heather", "set": "melange", "name": "Heather Grey Melange", "rarity": "rare", "min_chain": 1},
+	{"id": "y_oat", "set": "melange", "name": "Oatmeal Melange Ne 24", "rarity": "rare", "min_chain": 2},
+	{"id": "y_charc", "set": "melange", "name": "Charcoal Melange Ne 30", "rarity": "epic", "min_chain": 3},
+	{"id": "y_tri", "set": "melange", "name": "Tri-Blend 50/25/25", "rarity": "legendary", "min_chain": 4},
+	# Set 5: Specialty & Core-Spun
+	{"id": "y_slub", "set": "fancy", "name": "Cotton Slub Ne 20", "rarity": "common", "min_chain": 1},
+	{"id": "y_nep", "set": "fancy", "name": "Donegal Nep Yarn", "rarity": "rare", "min_chain": 1},
+	{"id": "y_flame", "set": "fancy", "name": "Inject Flame Slub", "rarity": "rare", "min_chain": 2},
+	{"id": "y_cs40", "set": "fancy", "name": "Core-Spun Ne 30+40D", "rarity": "epic", "min_chain": 2},
+	{"id": "y_cs70", "set": "fancy", "name": "Core-Spun Ne 16+70D", "rarity": "epic", "min_chain": 3},
+	{"id": "y_t400", "set": "fancy", "name": "Lycra T400 Elastomult", "rarity": "legendary", "min_chain": 4},
+	{"id": "y_space", "set": "fancy", "name": "Space-Dyed Jersey", "rarity": "epic", "min_chain": 3},
+	# Set 6: Eco & Technical
+	{"id": "y_rec50", "set": "eco", "name": "Recycled Air-Jet 50/50", "rarity": "common", "min_chain": 1},
+	{"id": "y_grs", "set": "eco", "name": "GRS 100% Recycled", "rarity": "rare", "min_chain": 2},
+	{"id": "y_lyo30", "set": "eco", "name": "Lyocell Tencel Ne 30", "rarity": "rare", "min_chain": 2},
+	{"id": "y_lyo40", "set": "eco", "name": "Lyocell Tencel Ne 40", "rarity": "epic", "min_chain": 3},
+	{"id": "y_modal", "set": "eco", "name": "Micro-Modal Ne 50", "rarity": "epic", "min_chain": 3},
+	{"id": "y_mvs", "set": "eco", "name": "Viscose Vortex MVS", "rarity": "rare", "min_chain": 2},
+	{"id": "y_gots", "set": "eco", "name": "Organic GOTS Ne 30", "rarity": "legendary", "min_chain": 4},
+]
+
+const CLIFFHANGERS := [
+	{"act": 1, "title": "Act 1: Rui's Sabotage Trap", "who": "Chief Fernanda", "text": "Rui tampered with the blowroom metal detector right before the export audit! Tomorrow we check the security tape..."},
+	{"act": 2, "title": "Act 2: FioNorte Poaches Bia", "who": "Bia", "text": "FioNorte just offered me double salary to jump ship, rookie! Come back tomorrow — I have to tell Sr. Armando my decision."},
+	{"act": 3, "title": "Act 3: The Missing Santos Container", "who": "Chief Fernanda", "text": "Container #409 from Brazil vanished off the port manifest — and Rui's cousin drives the flatbed! Investigation continues tomorrow."},
+	{"act": 4, "title": "Act 4: Sr. Armando's Secret Debt", "who": "Sr. Armando", "text": "If we miss this Paris Viscose contract, the bank forecloses on Fiacao Teixeira! Tomorrow's shift decides the mill's fate, kid."},
+	{"act": 5, "title": "Act 5: Blackout During VIP Audit", "who": "Bia", "text": "Someone cut the main transformer right as the Milan buyers walked in! Tomorrow we catch the mastermind red-handed!"},
+	{"act": 6, "title": "Act 6: The Teixeira Showdown", "who": "Chief Fernanda", "text": "FioNorte challenged us to a head-to-head spinning showdown — winner takes the European luxury contract!"},
+]
+
+const WEEKLY_EVENTS := [
+	{"id": "brand_rush", "name": "Big-Brand Rush Order", "currency": "Export Seals", "skin": "brand_gold", "skin_name": "Couture Gold", "col": "d97706", "desc": "Luxury fashion buyers want record output! Earn Export Seals on every shift & order."},
+	{"id": "heatwave", "name": "Summer Mill Heatwave", "currency": "Ice Tokens", "skin": "solar_orange", "skin_name": "Heatwave Chrome", "col": "ea580c", "desc": "Blowroom temps are soaring! Keep energy up with iced bicas and earn Ice Tokens."},
+	{"id": "xmas_mill", "name": "Christmas Mill Rush", "currency": "Snowflakes", "skin": "xmas_red", "skin_name": "Festive Mill", "col": "dc2626", "desc": "Holiday knitwear rush! Collect Snowflakes to unlock the limited Festive Mill forklift."},
+]
+
+const RIVAL_BPH_NAMES := [
+	"Tiago Mendes", "Ines Carvalho", "Diogo Ferreira", "Mariana Costa",
+	"Rui Pinto", "Joao Nogueira", "Beatriz Silva", "Pedro Almeida",
+	"Sofia Rocha", "Miguel Tavares", "Catarina Lopes", "Andre Ribeiro",
+]
+
+static func mill_chain_mult(chain_lvl: int) -> float:
+	var m := [1.0, 1.15, 1.30, 1.45, 1.65, 1.90]
+	return m[clampi(chain_lvl, 0, m.size() - 1)]
+
+static func pick_yarn_discovery(grade: String, chain_lvl: int) -> Dictionary:
+	var cand: Array[Dictionary] = []
+	for y in YARN_BOOK:
+		if int(y["min_chain"]) <= chain_lvl:
+			cand.append(y)
+	if cand.is_empty():
+		return YARN_BOOK[0]
+	# Weight by rarity + bale grade boost
+	var roll := randf()
+	var want := "common"
+	if grade == "A+":
+		want = "legendary" if roll < 0.16 else ("epic" if roll < 0.42 else ("rare" if roll < 0.78 else "common"))
+	elif grade == "A":
+		want = "legendary" if roll < 0.06 else ("epic" if roll < 0.22 else ("rare" if roll < 0.58 else "common"))
+	else:
+		want = "rare" if roll < 0.22 else "common"
+	var filt: Array[Dictionary] = []
+	for y in cand:
+		if String(y["rarity"]) == want:
+			filt.append(y)
+	var pool := filt if not filt.is_empty() else cand
+	return pool[randi() % pool.size()]
+
+static func can_prestige(unlocked_lv: int, chain_lvl: int) -> bool:
+	return unlocked_lv >= 20 or chain_lvl >= 4
+
+static func prestige_tokens_for(unlocked_lv: int, chain_lvl: int) -> int:
+	return maxi(1, (unlocked_lv / 10) + (chain_lvl / 2))
+
+static func prestige_mult(count: int) -> float:
+	return 1.0 + 0.25 * float(maxi(0, count))
+
+static func current_weekly_event(day_num: int) -> Dictionary:
+	var dt := Time.get_date_dict_from_unix_time(day_num * 86400)
+	if int(dt.get("month", 1)) == 12:
+		return WEEKLY_EVENTS[2] # Christmas Mill in December!
+	return WEEKLY_EVENTS[(day_num / 7) % WEEKLY_EVENTS.size()]
+
+static func bph_leaderboard(player_bph: float, player_lvl: int, week_id: int) -> Array[Dictionary]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = week_id * 997 + 13
+	var base_bph := 30.0 + float(mini(player_lvl, 50)) * 1.1
+	var rows: Array[Dictionary] = []
+	for i in RIVAL_BPH_NAMES.size():
+		var sc := snappedf(base_bph * (0.65 + float(i) * 0.075) + rng.randf_range(-3.0, 5.0), 0.1)
+		rows.append({"name": RIVAL_BPH_NAMES[i], "bph": maxf(12.0, sc), "you": false})
+	rows.append({"name": "YOU (Fiacao Teixeira)", "bph": snappedf(player_bph, 0.1), "you": true})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["bph"]) > float(b["bph"]))
+	return rows
+
+static func weekly_lb_reward(rank_1based: int) -> Dictionary:
+	if rank_1based == 1:
+		return {"gems": 30, "coins": 5000}
+	if rank_1based <= 3:
+		return {"gems": 15, "coins": 2500}
+	if rank_1based <= 6:
+		return {"gems": 8, "coins": 1000}
+	return {"gems": 3, "coins": 400}

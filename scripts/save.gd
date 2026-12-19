@@ -56,6 +56,20 @@ static func defaults() -> Dictionary:
 		"grade_aplus": 0,
 		"contaminants_cleaned": 0,
 		"clean_drops": 0,
+		"mill_chain": 0,
+		"yarn_book": {},
+		"yarn_sets_claimed": [],
+		"yarn_pack_day": -1,
+		"yarn_pack_ads": 0,
+		"prestige_count": 0,
+		"prestige_tokens": 0,
+		"cliff_act": 0,
+		"cliff_unlock_day": 0,
+		"event_week": -1,
+		"event_tokens": 0,
+		"week_bph_id": -1,
+		"week_bph": 0.0,
+		"week_lb_claimed_id": -1,
 		"v24_migrated": false,
 		"ad_progress": {},      # skin id -> ads watched
 		"login_day": 0,         # how many calendar days claimed (0..7 cycle)
@@ -538,3 +552,122 @@ func next_gossip() -> Dictionary:
 	seen.append(pick)
 	d["gossip_seen"] = seen
 	return Econ.COFFEE_GOSSIP[pick]
+
+
+# ---------- v2.6: Mill Chain, 42-Yarn Book, Prestige, Cliffhangers, Events & Weekly BPH ----------
+func mill_chain_level() -> int:
+	return clampi(int(d.get("mill_chain", 0)), 0, Econ.MILL_CHAIN.size() - 1)
+
+func buy_next_mill_chain() -> bool:
+	var nxt := mill_chain_level() + 1
+	if nxt >= Econ.MILL_CHAIN.size():
+		return false
+	var def: Dictionary = Econ.MILL_CHAIN[nxt]
+	if int(d["unlocked"]) < int(def["unlock_lvl"]) or coins() < int(def["cost"]):
+		return false
+	add_coins(-int(def["cost"]))
+	d["mill_chain"] = nxt
+	return true
+
+func discover_yarn(yid: String) -> bool:
+	var bk: Dictionary = d.get("yarn_book", {})
+	var is_new := not bk.has(yid)
+	bk[yid] = int(bk.get(yid, 0)) + 1
+	d["yarn_book"] = bk
+	return is_new
+
+func yarn_book_count() -> int:
+	return (d.get("yarn_book", {}) as Dictionary).size()
+
+func yarn_set_progress(set_id: String) -> int:
+	var bk: Dictionary = d.get("yarn_book", {})
+	var c := 0
+	for y in Econ.YARN_BOOK:
+		if String(y["set"]) == set_id and bk.has(String(y["id"])):
+			c += 1
+	return c
+
+func claim_yarn_set(set_id: String) -> Dictionary:
+	var claimed: Array = d.get("yarn_sets_claimed", [])
+	if claimed.has(set_id) or yarn_set_progress(set_id) < 7:
+		return {}
+	for st in Econ.YARN_SETS:
+		if String(st["id"]) == set_id:
+			claimed.append(set_id)
+			d["yarn_sets_claimed"] = claimed
+			add_gems(int(st["gems"]))
+			add_coins(int(st["coins"]))
+			return st
+	return {}
+
+func do_prestige(bonus_token := 0) -> Dictionary:
+	var ulv := int(d["unlocked"])
+	var clv := mill_chain_level()
+	if not Econ.can_prestige(ulv, clv):
+		return {}
+	var tok := Econ.prestige_tokens_for(ulv, clv) + bonus_token
+	d["prestige_count"] = int(d.get("prestige_count", 0)) + 1
+	d["prestige_tokens"] = int(d.get("prestige_tokens", 0)) + tok
+	# Reset run progress while KEEPING skins, horns, outfits, themes, badges, yarn book, gems & achievements!
+	d["coins"] = GameConfig.START_COINS
+	d["unlocked"] = 1
+	d["upgrades"] = {}
+	d["workers"] = {}
+	d["mill_chain"] = 0
+	return {"count": int(d["prestige_count"]), "tokens": tok, "mult": Econ.prestige_mult(int(d["prestige_count"]))}
+
+func can_read_next_cliffhanger() -> bool:
+	var act := int(d.get("cliff_act", 0))
+	if act >= Econ.CLIFFHANGERS.size():
+		return false
+	return today() >= int(d.get("cliff_unlock_day", 0))
+
+func complete_cliffhanger() -> Dictionary:
+	var act := int(d.get("cliff_act", 0))
+	if act >= Econ.CLIFFHANGERS.size():
+		return {}
+	var ch: Dictionary = Econ.CLIFFHANGERS[act]
+	d["cliff_act"] = act + 1
+	d["cliff_unlock_day"] = today() + 1
+	add_gems(3)
+	return ch
+
+func unlock_cliffhanger_early() -> void:
+	d["cliff_unlock_day"] = today()
+
+func ensure_event_week() -> Dictionary:
+	var wid := today() / 7
+	if int(d.get("event_week", -1)) != wid:
+		d["event_week"] = wid
+		d["event_tokens"] = 0
+	return Econ.current_weekly_event(today())
+
+func add_event_tokens(n: int) -> void:
+	ensure_event_week()
+	d["event_tokens"] = maxi(0, int(d.get("event_tokens", 0)) + n)
+
+func record_week_bph(bph: float) -> void:
+	var wid := today() / 7
+	if int(d.get("week_bph_id", -1)) != wid:
+		d["week_bph_id"] = wid
+		d["week_bph"] = 0.0
+	if bph > float(d.get("week_bph", 0.0)):
+		d["week_bph"] = snappedf(bph, 0.1)
+
+func can_claim_weekly_lb() -> bool:
+	var wid := today() / 7
+	return int(d.get("week_lb_claimed_id", -1)) != wid and float(d.get("week_bph", 0.0)) > 0.0
+
+func claim_weekly_lb(mult := 1) -> Dictionary:
+	var wid := today() / 7
+	var rows := Econ.bph_leaderboard(float(d.get("week_bph", 0.0)), int(d["unlocked"]), wid)
+	var rk := rows.size()
+	for i in rows.size():
+		if bool(rows[i]["you"]):
+			rk = i + 1
+			break
+	var rw := Econ.weekly_lb_reward(rk)
+	d["week_lb_claimed_id"] = wid
+	add_gems(int(rw["gems"]) * mult)
+	add_coins(int(rw["coins"]) * mult)
+	return {"rank": rk, "gems": int(rw["gems"]) * mult, "coins": int(rw["coins"]) * mult}

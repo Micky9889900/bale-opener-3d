@@ -184,6 +184,17 @@ func _build_home() -> void:
 	UI.place(row, Control.PRESET_CENTER_TOP, Vector2(0, 540), Vector2(700, 64))
 	UI.button(row, "2P VERSUS", Color("8a3fd1"), func() -> void: game.start_versus(), 26, Vector2(250, 64))
 	special_btn = UI.button(row, "DAILY SPECIAL", Color("e0a20e"), func() -> void: open_preshift(int(save.d["unlocked"]), true), 26, Vector2(270, 64))
+	var row2 := HBoxContainer.new()
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	row2.add_theme_constant_override("separation", 10)
+	home.add_child(row2)
+	UI.place(row2, Control.PRESET_CENTER_TOP, Vector2(0, 618), Vector2(1060, 52))
+	UI.button(row2, "MILL CHAIN", Color("0284c7"), func() -> void: open_mill_chain(), 17, Vector2(158, 50))
+	UI.button(row2, "YARN BOOK", Color("7c3aed"), func() -> void: open_yarn_book(0), 17, Vector2(158, 50))
+	UI.button(row2, "EVENT", Color("dc2626"), func() -> void: open_weekly_event(), 17, Vector2(138, 50))
+	UI.button(row2, "BPH RACE", Color("d97706"), func() -> void: open_bph_leaderboard(), 17, Vector2(148, 50))
+	UI.button(row2, "CHAPTERS", Color("2563eb"), func() -> void: open_cliffhangers(), 17, Vector2(148, 50))
+	UI.button(row2, "PRESTIGE", Color("eab308"), func() -> void: open_prestige(), 17, Vector2(148, 50))
 
 func refresh_home() -> void:
 	var lv := int(save.d["unlocked"])
@@ -1434,6 +1445,35 @@ func on_reward(tag: String) -> void:
 		"coffee_2x":
 			game.take_coffee_break(true, 2.0)
 			game.toast("FREE 2x COFFEE BUFF active!", 2.5)
+		"yarn_pack":
+			var y1 := Econ.pick_yarn_discovery("A+", save.mill_chain_level())
+			var y2 := Econ.pick_yarn_discovery("A", save.mill_chain_level())
+			save.discover_yarn(String(y1["id"]))
+			save.discover_yarn(String(y2["id"]))
+			save.save_game()
+			open_yarn_book(0)
+			toast("Discovered %s & %s!" % [String(y1["name"]), String(y2["name"])])
+		"cliff_early":
+			save.unlock_cliffhanger_early()
+			save.save_game()
+			open_cliffhangers()
+			toast("Next story chapter unlocked early!")
+		"event_tokens":
+			save.add_event_tokens(25)
+			save.save_game()
+			open_weekly_event()
+			toast("+25 Event Tokens!")
+		"lb_2x":
+			var lbr := save.claim_weekly_lb(2)
+			save.save_game()
+			open_bph_leaderboard()
+			toast("2x Weekly Prize: +%d Gems & $%s!" % [int(lbr["gems"]), UI.fmt(int(lbr["coins"]))])
+		"prestige_ad":
+			var pr := save.do_prestige(1)
+			save.save_game()
+			close_modal()
+			refresh_home()
+			toast("PRESTIGE #%d! Permanent x%.2f coins!" % [int(pr.get("count", 1)), float(pr.get("mult", 1.25))])
 		"loc_trial":
 			var tlid := parts[1] if parts.size() > 1 else "outside"
 			save.use_location_trial(tlid)
@@ -2018,3 +2058,219 @@ func open_locations() -> void:
 							game.start_location_trial(lid)), 18, Vector2(210, 48))
 			else:
 				UI.label(btns, "Trial used today", 16, Color("94a3b8"))
+
+
+# =============================================================== v2.6: Full Mill Chain, 42-Yarn Book, Prestige, Cliffhangers, Weekly Event & BPH Race
+func open_mill_chain() -> void:
+	var v := _modal("SPINNING MILL CHAIN", Vector2(1020, 610))
+	var clv := save.mill_chain_level()
+	var ulv := int(save.d["unlocked"])
+	UI.label(v, "Build your complete spinning mill from Bale Opener to Cone Shipping!  Current Bonus: x%.2f" % Econ.mill_chain_mult(clv), 20, Color("7fe8ff"))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 10)
+	sc.add_child(list)
+	for i in Econ.MILL_CHAIN.size():
+		var m: Dictionary = Econ.MILL_CHAIN[i]
+		var owned := i <= clv
+		var is_next := i == clv + 1
+		var row := UI.panel(list, Color("1f4b3a") if owned else (Color("1e3a5f") if is_next else Color("1c2438")), 14)
+		row.custom_minimum_size = Vector2(0, 74)
+		var hb := HBoxContainer.new()
+		hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 18; hb.offset_right = -18
+		row.add_child(hb)
+		var vb := VBoxContainer.new()
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(vb)
+		UI.label(vb, "%d. %s  (%s)" % [i + 1, String(m["name"]).to_upper(), String(m["bonus"])], 21, Color("ffd21a") if owned else Color("ffffff"), HORIZONTAL_ALIGNMENT_LEFT)
+		UI.label(vb, String(m["desc"]), 16, Color("cfe0ff"), HORIZONTAL_ALIGNMENT_LEFT)
+		if owned:
+			UI.label(hb, "RUNNING", 20, Color("8dffb0"))
+		elif is_next:
+			var req := int(m["unlock_lvl"])
+			var cost := int(m["cost"])
+			var can := ulv >= req and save.coins() >= cost
+			UI.button(hb, "BUILD $%s (Lv %d)" % [UI.fmt(cost), req], Color("33b249") if can else Color("4a5568"), func() -> void:
+				if save.buy_next_mill_chain():
+					save.save_game()
+					game.sfx.play("unlock")
+					game.juice.confetti(Vector2(640, 260), 100)
+					open_mill_chain()
+					toast("BUILT " + String(m["name"]).to_upper() + "!")
+				else:
+					toast("Need Shift %d and $%s coins!" % [req, UI.fmt(cost)]), 17, Vector2(260, 50))
+		else:
+			UI.label(hb, "Shift %d · $%s" % [int(m["unlock_lvl"]), UI.fmt(int(m["cost"]))], 17, Color("94a3b8"))
+
+func open_yarn_book(set_idx := 0) -> void:
+	var v := _modal("YARN COLLECTION BOOK (%d / %d)" % [save.yarn_book_count(), Econ.YARN_BOOK.size()], Vector2(1060, 620))
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 8)
+	v.add_child(tabs)
+	for i in Econ.YARN_SETS.size():
+		var st: Dictionary = Econ.YARN_SETS[i]
+		var idx := i
+		UI.button(tabs, String(st["name"]).split(" ")[0].to_upper(), Color("7c3aed") if i == set_idx else Color("334155"), func() -> void: open_yarn_book(idx), 16, Vector2(142, 42))
+	var cur_set: Dictionary = Econ.YARN_SETS[clampi(set_idx, 0, Econ.YARN_SETS.size() - 1)]
+	var sid := String(cur_set["id"])
+	var got_n := save.yarn_set_progress(sid)
+	var hdr := HBoxContainer.new()
+	v.add_child(hdr)
+	var sl := UI.label(hdr, "%s  (%d / 7 discovered)" % [String(cur_set["name"]), got_n], 20, Color("ffd21a"), HORIZONTAL_ALIGNMENT_LEFT)
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var claimed := (save.d.get("yarn_sets_claimed", []) as Array).has(sid)
+	if got_n >= 7 and not claimed:
+		UI.button(hdr, "CLAIM +%dG +$%s" % [int(cur_set["gems"]), UI.fmt(int(cur_set["coins"]))], Color("33b249"), func() -> void:
+			save.claim_yarn_set(sid); save.save_game(); open_yarn_book(set_idx), 16, Vector2(220, 42))
+	UI.button(hdr, "AD: LUCKY YARN PACK", Color("8a5cff"), func() -> void: _rewarded("yarn_pack"), 16, Vector2(220, 42))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(grid)
+	var bk: Dictionary = save.d.get("yarn_book", {})
+	var rcols := {"common": Color("64748b"), "rare": Color("2563eb"), "epic": Color("9333ea"), "legendary": Color("d97706")}
+	for y in Econ.YARN_BOOK:
+		if String(y["set"]) != sid:
+			continue
+		var yid := String(y["id"])
+		var cnt := int(bk.get(yid, 0))
+		var rcol: Color = rcols.get(String(y["rarity"]), Color("64748b"))
+		var card := UI.panel(grid, rcol.darkened(0.45) if cnt > 0 else Color("161d2e"), 12)
+		card.custom_minimum_size = Vector2(485, 62)
+		var hb := HBoxContainer.new()
+		hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 14; hb.offset_right = -14
+		card.add_child(hb)
+		var lb := UI.label(hb, "%s  [%s]" % [String(y["name"]) if cnt > 0 else "??? (Undiscovered)", String(y["rarity"]).to_upper()], 18, Color("ffffff") if cnt > 0 else Color("64748b"), HORIZONTAL_ALIGNMENT_LEFT)
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UI.label(hb, "x%d" % cnt if cnt > 0 else "Chain %d+" % (int(y["min_chain"]) + 1), 17, Color("ffd21a") if cnt > 0 else Color("64748b"))
+
+func open_prestige() -> void:
+	var v := _modal("SELL MILL TO SR. ARMANDO (PRESTIGE)", Vector2(920, 560))
+	var pc := int(save.d.get("prestige_count", 0))
+	var pt := int(save.d.get("prestige_tokens", 0))
+	var ulv := int(save.d["unlocked"])
+	var clv := save.mill_chain_level()
+	var can := Econ.can_prestige(ulv, clv)
+	var gain_t := Econ.prestige_tokens_for(ulv, clv)
+	UI.label(v, "Prestige #%d  ·  Current Multiplier: x%.2f  ·  Tokens: %d" % [pc, Econ.prestige_mult(pc), pt], 22, Color("ffd21a"))
+	var info := UI.label(v, "Sr. Armando offers to buy out your mill and promote you to Equity Partner!
+
+GAIN: +%d Prestige Token(s) & permanent +25%% Coin Multiplier (next: x%.2f)
+KEEP: All Skins, Horns, Outfits, Themes, Location Badges, 42-Yarn Book & Gems!
+RESET: Coins, Upgrades, Workers, Mill Chain & Shift (back to Shift 1)." % [gain_t, Econ.prestige_mult(pc + 1)], 19, Color("e2e8f0"))
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	v.add_child(row)
+	if can:
+		UI.button(row, "CONFIRM SELL MILL (+%d TOKENS)" % gain_t, Color("eab308"), func() -> void:
+			var res := save.do_prestige(0)
+			save.save_game()
+			close_modal()
+			refresh_home()
+			game.sfx.play("unlock")
+			toast("SOLD MILL! Prestige #%d — Permanent x%.2f Coins!" % [int(res["count"]), float(res["mult"])]), 19, Vector2(360, 58))
+		UI.button(row, "AD: SELL +1 BONUS TOKEN", Color("7c3aed"), func() -> void: _rewarded("prestige_ad"), 18, Vector2(300, 58))
+	else:
+		UI.label(row, "Reach Shift 20 (currently %d) or Mill Chain 5 to unlock Prestige!" % ulv, 20, Color("f87171"))
+
+func open_cliffhangers() -> void:
+	var v := _modal("MILL STORY CHAPTERS", Vector2(960, 560))
+	var act := int(save.d.get("cliff_act", 0))
+	var ready := save.can_read_next_cliffhanger()
+	UI.label(v, "Chapters completed: %d / %d  —  New chapter unlocks every day!" % [act, Econ.CLIFFHANGERS.size()], 20, Color("7fe8ff"))
+	if act < Econ.CLIFFHANGERS.size():
+		var ch: Dictionary = Econ.CLIFFHANGERS[act]
+		var box := UI.panel(v, Color("1e293b"), 16)
+		box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var bv := VBoxContainer.new()
+		bv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bv.offset_left = 24; bv.offset_right = -24; bv.offset_top = 18; bv.offset_bottom = -18
+		bv.add_theme_constant_override("separation", 12)
+		box.add_child(bv)
+		UI.label(bv, String(ch["title"]).to_upper(), 26, Color("ffd21a"))
+		if ready:
+			var t := UI.label(bv, "%s: \"%s\"" % [String(ch["who"]), String(ch["text"])], 21, Color("ffffff"))
+			t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			t.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			UI.button(bv, "COMPLETE CHAPTER (+3 GEMS)", Color("33b249"), func() -> void:
+				save.complete_cliffhanger(); save.save_game(); open_cliffhangers(); toast("Chapter complete! Next chapter unlocks tomorrow!"), 20, Vector2(360, 54))
+		else:
+			var t2 := UI.label(bv, "CLIFFHANGER LOCKED UNTIL TOMORROW!
+Come back tomorrow to see what happens next — or unlock it right now!", 21, Color("fbbf24"))
+			t2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			t2.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			UI.button(bv, "AD: UNLOCK CHAPTER EARLY", Color("7c3aed"), func() -> void: _rewarded("cliff_early"), 20, Vector2(340, 54))
+	else:
+		UI.label(v, "All 6 dramatic Mill Acts complete! You saved Fiacao Teixeira!", 24, Color("8dffb0"))
+
+func open_weekly_event() -> void:
+	var ev := save.ensure_event_week()
+	var toks := int(save.d.get("event_tokens", 0))
+	var v := _modal("WEEKLY EVENT: " + String(ev["name"]).to_upper(), Vector2(960, 560))
+	var desc := UI.label(v, String(ev["desc"]), 20, Color("e2e8f0"))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UI.label(v, "YOUR %s: %d  /  120 needed for Limited Skin!" % [String(ev["currency"]).to_upper(), toks], 24, Color("ffd21a"))
+	var sk_id := String(ev["skin"])
+	var owned := save.owns("fork", sk_id)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	v.add_child(row)
+	if owned:
+		UI.label(row, "LIMITED SKIN UNLOCKED: " + String(ev["skin_name"]), 22, Color("8dffb0"))
+	else:
+		UI.button(row, "UNLOCK %s (120)" % String(ev["skin_name"]).to_upper(), Color("33b249") if toks >= 120 else Color("4a5568"), func() -> void:
+			if int(save.d.get("event_tokens", 0)) >= 120:
+				save.add_event_tokens(-120)
+				save.give_skin("fork", sk_id)
+				save.save_game()
+				open_weekly_event()
+				toast("Unlocked Event Skin: " + String(ev["skin_name"]) + "!")
+			else:
+				toast("Play shifts or watch AD to earn 120 %s!" % String(ev["currency"])), 18, Vector2(360, 58))
+	UI.button(row, "AD: +25 %s" % String(ev["currency"]).to_upper(), Color("7c3aed"), func() -> void: _rewarded("event_tokens"), 18, Vector2(300, 58))
+
+func open_bph_leaderboard() -> void:
+	var wid := Save.today() / 7
+	var my_bph := float(save.d.get("week_bph", 0.0))
+	var rows := Econ.bph_leaderboard(my_bph, int(save.d["unlocked"]), wid)
+	var v := _modal("WEEKLY BPH RACE vs FIONORTE", Vector2(960, 610))
+	UI.label(v, "Your Weekly Best: %.1f BPH  —  Beat FioNorte workers for weekly Gems & Coins!" % my_bph, 20, Color("ffd21a"))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	sc.add_child(list)
+	for i in rows.size():
+		var r: Dictionary = rows[i]
+		var is_you := bool(r["you"])
+		var row := UI.panel(list, Color("1d4ed8") if is_you else Color("1e293b"), 10)
+		row.custom_minimum_size = Vector2(0, 44)
+		var hb := HBoxContainer.new()
+		hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 16; hb.offset_right = -16
+		row.add_child(hb)
+		var lb := UI.label(hb, "#%d   %s" % [i + 1, String(r["name"])], 18, Color("ffd21a") if is_you else Color("ffffff"), HORIZONTAL_ALIGNMENT_LEFT)
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UI.label(hb, "%.1f BPH" % float(r["bph"]), 18, Color("8dffb0") if is_you else Color("94a3b8"))
+	if save.can_claim_weekly_lb():
+		var brow := HBoxContainer.new()
+		brow.alignment = BoxContainer.ALIGNMENT_CENTER
+		brow.add_theme_constant_override("separation", 14)
+		v.add_child(brow)
+		UI.button(brow, "CLAIM WEEKLY PRIZE", Color("33b249"), func() -> void:
+			var rw := save.claim_weekly_lb(1); save.save_game(); open_bph_leaderboard(); toast("Weekly Prize: +%dG & $%s!" % [int(rw["gems"]), UI.fmt(int(rw["coins"]))]), 18, Vector2(280, 50))
+		UI.button(brow, "AD: 2x WEEKLY PRIZE", Color("7c3aed"), func() -> void: _rewarded("lb_2x"), 18, Vector2(280, 50))

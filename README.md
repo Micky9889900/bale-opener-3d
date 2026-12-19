@@ -1,3 +1,12 @@
+## What's New in v2.6
+- **Custom App Icon:** New forklift, tesoura scissors, exploding cotton bale & yarn cone launcher icon across all Android densities (mdpi-xxxhdpi), adaptive foreground/background safe-zone framing, and a custom Material You monochrome silhouette (replacing the Godot robot).
+- **Full Mill Chain:** Unlock Carding -> Drawing -> Roving -> Ring Spinning -> Yarn Cone Shipping for compounding coin multipliers.
+- **42-Yarn Collection Book:** Discover 42 real textile yarns across 7 collectible sets with rarity tiers, set bonuses, and daily ad Yarn Packs.
+- **Prestige (Sell Your Mill):** Sell a maxed mill for permanent Prestige Tokens and coin multipliers.
+- **Daily Story Cliffhangers:** Daily unlocking chapters with rewarded-ad early unlock.
+- **Rotating Weekly Events & Weekly BPH Leaderboard:** Event currency + exclusive forklift skins, plus a weekly BPH race against mill rivals.
+- **New Industrial Music + Adaptive Combo Layer:** 8 freshly synthesized industrial mill tracks plus a live combo_layer.ogg stem that intensifies with your shift combo.
+
 # Yarntown: Textile Tycoon
 
 A miniature 3D textile-mill tycoon for Android: unload cotton bales with a forklift, feed the bale opener and grow the mill all the way to yarn bobbins shipped by truck.

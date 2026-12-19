@@ -877,6 +877,8 @@ func coin_mult() -> float:
 		m *= (1.0 + 0.12 * save.upg(lupg))
 	var rk: Dictionary = Econ.CAREER_RANKS[save.career_rank_index()]
 	m *= (1.0 + float(rk.get("wage_bonus", 0.0)) + float(save.d.get("raise_pct", 0)) * 0.01)
+	m *= Econ.mill_chain_mult(save.mill_chain_level())
+	m *= Econ.prestige_mult(int(save.d.get("prestige_count", 0)))
 	m *= float(Econ.FABRICS[clampi(fabric_idx, 0, Econ.FABRICS.size() - 1)]["value"])
 	return m
 
@@ -1751,6 +1753,8 @@ func _end_shift() -> void:
 		world.set_blackout(false)
 	save.weekly_event("bales", bales_placed)
 	save.weekly_event("kg", int(kg))
+	save.add_event_tokens(10 + (5 if passed else 0))
+	save.record_week_bph(current_bph())
 	if passed:
 		save.record_location_badge(active_location())
 	trial_loc = ""
@@ -2171,6 +2175,76 @@ func _run_shot() -> void:
 			await get_tree().create_timer(1.7).timeout
 			dialog.bark("rui_laugh")
 			await get_tree().create_timer(0.4).timeout
+		"v26chain":
+			_rich_save()
+			save.d["unlocked"] = 14
+			save.d["coins"] = 55000
+			save.d["mill_chain"] = 2
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_mill_chain()
+			await _frames(10)
+		"v26daily":
+			_rich_save()
+			save.d["login_day"] = 4
+			save.d["login_last"] = Save.today() - 1
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_daily()
+			await _frames(10)
+		"v26offline":
+			_rich_save()
+			meta.show_screen("home")
+			await _frames(5)
+			meta.show_offline(2450, 185)
+			await _frames(10)
+		"v26book":
+			_rich_save()
+			for i in 18:
+				save.discover_yarn(String(Econ.YARN_BOOK[i]["id"]))
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_yarn_book(0)
+			await _frames(10)
+		"v26prestige":
+			_rich_save()
+			save.d["unlocked"] = 25
+			save.d["mill_chain"] = 4
+			save.d["prestige_count"] = 1
+			save.d["prestige_tokens"] = 3
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_prestige()
+			await _frames(10)
+		"v26lb":
+			_rich_save()
+			save.d["unlocked"] = 15
+			save.record_week_bph(58.4)
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_bph_leaderboard()
+			await _frames(10)
+		"v26missions":
+			_rich_save()
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_missions("missions")
+			await _frames(10)
+		"v26event":
+			_rich_save()
+			save.ensure_event_week()
+			save.add_event_tokens(140)
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_weekly_event()
+			await _frames(10)
+		"v26chapters":
+			_rich_save()
+			save.d["cliff_act"] = 2
+			meta.show_screen("home")
+			await _frames(5)
+			meta.open_cliffhangers()
+			await _frames(10)
 		"v25combo":
 			_rich_save()
 			save.set_location("fabrica")
@@ -2924,6 +2998,7 @@ func _run_autotest() -> void:
 	await _test_v23()
 	await _test_v24()
 	await _test_v25()
+	await _test_v26()
 	print("AUTOTEST DONE fails=%d" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -4986,6 +5061,9 @@ func grade_for_bale(perfect_snips: int, clean_cut: bool, clean_drop: bool, conta
 func _grade_bale(b: Bale) -> void:
 	var gr := grade_for_bale(hud.cut.last_perfect_snips, hud.cut.last_clean_cut, clean_drop_last, hud.cut.last_contaminants)
 	last_bale_grade = gr
+	var dy := Econ.pick_yarn_discovery(gr, save.mill_chain_level())
+	if save.discover_yarn(String(dy["id"])):
+		juice.world_pop("NEW YARN: " + String(dy["name"]), b.global_position + Vector3(0, 2.3, 0), Color("c084fc"), 34)
 	grade_pop_txt = gr
 	grade_pop_t = 1.4
 	match gr:
@@ -5029,6 +5107,8 @@ func _check_bph_milestones() -> void:
 			juice.pop("NEW PERSONAL BEST! %d BPH!" % int(round(bph)), Vector2(640, 200), Color("ffd21a"), 44)
 
 func _v25_update(delta: float) -> void:
+	if sfx != null:
+		sfx.set_combo_intensity(maxi(combo_mult(), hud.cut.snip_combo if hud != null and hud.cut != null else 0))
 	if grade_pop_t > 0.0:
 		grade_pop_t = maxf(0.0, grade_pop_t - delta)
 	# Perfect Feed: green fill zone glow streak
@@ -5090,3 +5170,60 @@ func _test_v25() -> void:
 	run_time = 20.0
 	_check_bph_milestones()
 	_ok(bph_hit_100 and bph_hit_120 and bph_pb_popped and float(save.d["best_bph"]) > 30.0, "BPH target triggers 100%, 120% & Personal Best")
+
+
+func _test_v26() -> void:
+	print("[v2.6 mill chain + 42-yarn book + prestige + cliffhangers + events + bph race + industrial music]")
+	# 1. Full 6-stage Mill Chain unlocks & cost gating
+	_ok(Econ.MILL_CHAIN.size() == 6, "6-stage real spinning mill chain defined")
+	var s_mc := Save.new()
+	s_mc.d = Save.defaults()
+	s_mc.d["unlocked"] = 1
+	s_mc.d["coins"] = 50000
+	_ok(not s_mc.buy_next_mill_chain(), "mill chain gated by shift level")
+	s_mc.d["unlocked"] = 3
+	_ok(s_mc.buy_next_mill_chain() and s_mc.mill_chain_level() == 1 and s_mc.coins() == 50000 - 6500, "Carding Line unlocked at Lv 3 for $6,500")
+	# 2. 42-Yarn Collection Book, rarity discovery & set claim
+	_ok(Econ.YARN_BOOK.size() >= 40, "40+ real yarn types in collection book (%d)" % Econ.YARN_BOOK.size())
+	var s_yb := Save.new()
+	s_yb.d = Save.defaults()
+	for y in Econ.YARN_BOOK:
+		if String(y["set"]) == "ring":
+			s_yb.discover_yarn(String(y["id"]))
+	_ok(s_yb.yarn_set_progress("ring") == 7, "Ring Cotton set reaches 7/7")
+	var g0 := s_yb.gems()
+	var st_rw := s_yb.claim_yarn_set("ring")
+	_ok(not st_rw.is_empty() and s_yb.gems() == g0 + 25, "claiming complete yarn set awards +25 Gems")
+	# 3. Prestige (sell mill to Sr. Armando, permanent mult, keeps skins & yarn book)
+	var s_pr := Save.new()
+	s_pr.d = Save.defaults()
+	s_pr.d["unlocked"] = 22
+	s_pr.d["mill_chain"] = 4
+	s_pr.give_skin("fork", "gold")
+	s_pr.discover_yarn("y_ne24")
+	var pr := s_pr.do_prestige(0)
+	_ok(int(pr.get("count", 0)) == 1 and float(pr.get("mult", 1.0)) == 1.25, "Prestige grants permanent x1.25 coin mult & tokens")
+	_ok(int(s_pr.d["unlocked"]) == 1 and s_pr.owns("fork", "gold") and s_pr.yarn_book_count() == 1, "Prestige resets shift but keeps skins & yarn book")
+	# 4. Story Cliffhangers (next-day lock + AD early unlock)
+	var s_cl := Save.new()
+	s_cl.d = Save.defaults()
+	_ok(s_cl.can_read_next_cliffhanger(), "Act 1 cliffhanger available")
+	s_cl.complete_cliffhanger()
+	_ok(not s_cl.can_read_next_cliffhanger(), "Act 2 locked until tomorrow")
+	s_cl.unlock_cliffhanger_early()
+	_ok(s_cl.can_read_next_cliffhanger(), "AD early unlock opens next cliffhanger immediately")
+	# 5. Weekly rotating events + limited skins
+	var ev := Econ.current_weekly_event(Save.today())
+	_ok(ev.has("currency") and ev.has("skin"), "weekly rotating event active: " + String(ev.get("name", "")))
+	# 6. Weekly BPH Leaderboard vs 12 Portuguese FioNorte workers + reward claim
+	var lb := Econ.bph_leaderboard(55.0, 15, Save.today() / 7)
+	_ok(lb.size() == 13, "BPH leaderboard has 12 Portuguese rivals + player")
+	s_pr.record_week_bph(55.0)
+	_ok(s_pr.can_claim_weekly_lb(), "weekly BPH prize claimable")
+	var lbr := s_pr.claim_weekly_lb(1)
+	_ok(int(lbr.get("gems", 0)) >= 3 and not s_pr.can_claim_weekly_lb(), "weekly BPH prize claimed once per week")
+	# 7. Industrial groove & adaptive combo music layer
+	_ok(ResourceLoader.exists("res://music/combo_layer.ogg"), "adaptive combo_layer.ogg exists")
+	sfx.set_combo_intensity(5)
+	_ok(sfx._combo_level == 5, "adaptive combo intensity tracks multiplier")
+	sfx.set_combo_intensity(0)

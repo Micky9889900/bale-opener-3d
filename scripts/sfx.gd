@@ -12,6 +12,8 @@ var muted := false
 var music_on := true
 var music: AudioStreamPlayer
 var music_b: AudioStreamPlayer
+var music_layer: AudioStreamPlayer
+var _combo_level := 0
 var _music_name := ""
 var _music_tw: Tween
 
@@ -64,6 +66,9 @@ func _ready() -> void:
 	music_b = AudioStreamPlayer.new()
 	music_b.volume_db = -40.0
 	add_child(music_b)
+	music_layer = AudioStreamPlayer.new()
+	music_layer.volume_db = -44.0
+	add_child(music_layer)
 	for i in 14:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -440,3 +445,22 @@ func _coffee_pour() -> AudioStreamWAV:
 			clink = (sin(lt * TAU * 2380.0) * 0.55 + sin(lt * TAU * 4120.0) * 0.35 + sin(lt * TAU * 6290.0) * 0.15) * cenv * 0.65
 		s[i] = clampf(pour + clink, -1.0, 1.0)
 	return _wav(s)
+
+func set_combo_intensity(combo_mult: int) -> void:
+	_combo_level = clampi(combo_mult, 0, 10)
+	if music_layer == null:
+		return
+	if not music_on or _combo_level < 2 or _music_name == "" or _music_name == "menu":
+		if music_layer.playing:
+			music_layer.stop()
+		return
+	var lp := "res://music/combo_layer.ogg"
+	if not music_layer.playing and ResourceLoader.exists(lp):
+		var st: AudioStream = load(lp)
+		if st is AudioStreamOggVorbis:
+			(st as AudioStreamOggVorbis).loop = true
+		music_layer.stream = st
+		music_layer.play()
+	var frac := clampf(float(_combo_level - 1) / 9.0, 0.0, 1.0)
+	music_layer.volume_db = lerpf(-28.0, -13.0, frac)
+	music_layer.pitch_scale = lerpf(1.0, 1.12, frac)
