@@ -1220,6 +1220,7 @@ func open_settings() -> void:
 			open_settings(), 26, Vector2(400, 62)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	if game.ads.privacy_options_required():
 		UI.button(v, "PRIVACY OPTIONS", Color("2f6fd6"), func() -> void: game.ads.show_privacy_options(), 24, Vector2(400, 60)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UI.button(v, "PRIVACY POLICY", Color("334155"), func() -> void: OS.shell_open(GameConfig.PRIVACY_URL), 24, Vector2(400, 56)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	UI.button(v, "REPLAY TUTORIAL", Color("f27a12"), func() -> void:
 		clear_modal()
 		game.start_level(1, {}), 24, Vector2(400, 60)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER

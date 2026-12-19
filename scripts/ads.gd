@@ -98,6 +98,9 @@ func show_privacy_options() -> void:
 		UserMessagingPlatform.show_privacy_options_form(func(_e): _check_consent())
 
 func can_request() -> bool:
+	if not GameConfig.USE_TEST_ADS and not GameConfig.validate_release_ads():
+		push_error("[Ads] Release mode enabled with invalid/test AdMob unit IDs!")
+		return false
 	return real and consent_ok and initialized
 
 # ---------------- loaders ----------------

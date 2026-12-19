@@ -5366,3 +5366,8 @@ func _test_v27() -> void:
 	_ok(not ads.banner_visible_now, "adaptive banner hides while fullscreen ad is showing")
 	ads._set_banner_suppressed(false)
 	_ok(ads.banner_visible_now, "adaptive banner restores after fullscreen ad closes")
+	# 6. Play Store release audit checks (privacy URL + release ad guard)
+	_ok(GameConfig.PRIVACY_URL.begins_with("https://"), "privacy policy HTTPS URL configured")
+	_ok(not GameConfig.is_valid_prod_id(GameConfig.TEST_AD_BANNER), "release guard rejects Google test banner ID")
+	_ok(not GameConfig.is_valid_prod_id("REPLACE_WITH_PROD_BANNER_ID"), "release guard rejects placeholder ID")
+	_ok(GameConfig.is_valid_prod_id("ca-app-pub-4164264064124693/1234567890"), "release guard accepts valid prod AdMob unit ID")
